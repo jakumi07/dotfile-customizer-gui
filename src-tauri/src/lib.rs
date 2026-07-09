@@ -1,0 +1,349 @@
+use std::fs;
+use std::io;
+use std::path::Path;
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type")]
+pub enum ConfigLine {
+    Comment {
+        text: String,
+    },
+    Empty,
+    KeyValue {
+        key: String,
+        value: String,
+        prefix: String,
+        suffix: String,
+    },
+}
+
+#[tauri::command]
+fn read_config_file(path_str: String) -> Result<Vec<ConfigLine>, String> {
+    let path = Path::new(&path_str);
+    if !path.is_absolute() {
+        return Err("Error: The path must be an absolute file path (e.g., /home/user/.config/app.conf).".to_string());
+    }
+
+    // Try to open and read the file
+    match fs::read_to_string(path) {
+        Ok(content) => {
+            let mut lines = Vec::new();
+            for line in content.split('\n') {
+                // If it's the last line and it's empty, we might want to preserve it
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    lines.push(ConfigLine::Empty);
+                } else if trimmed.starts_with('#') || trimmed.starts_with(';') {
+                    lines.push(ConfigLine::Comment { text: line.to_string() });
+                } else if let Some((key_part, val_part)) = line.split_once('=') {
+                    let key = key_part.trim().to_string();
+                    
+                    // Separate comments from the value
+                    let mut clean_val = val_part;
+                    let mut suffix = String::new();
+                    
+                    if let Some(idx) = val_part.find(|c| c == '#' || c == ';') {
+                        // Let's see if the comment character is preceded by a space or tab 
+                        // to avoid splitting at hex codes like #ffffff or urls without spaces.
+                        let substring_before = &val_part[..idx];
+                        if idx == 0 || substring_before.ends_with(char::is_whitespace) {
+                            clean_val = substring_before;
+                            suffix = val_part[idx..].to_string();
+                        }
+                    }
+                    
+                    let key_leading_whitespace = key_part.len() - key_part.trim_start().len();
+                    let leading = &key_part[..key_leading_whitespace];
+                    
+                    let key_trimmed = key_part.trim();
+                    let mid_spaces_before_eq = &key_part[key_leading_whitespace + key_trimmed.len()..];
+                    
+                    let val_trimmed = clean_val.trim();
+                    let val_leading_whitespace = clean_val.len() - clean_val.trim_start().len();
+                    let mid_spaces_after_eq = &clean_val[..val_leading_whitespace];
+                    
+                    let prefix = format!("{}{}{}={}", leading, key, mid_spaces_before_eq, mid_spaces_after_eq);
+                    
+                    let _val_trailing_whitespace = clean_val.len() - val_leading_whitespace - val_trimmed.len();
+                    let spaces_after_val = &clean_val[val_leading_whitespace + val_trimmed.len()..];
+                    let full_suffix = format!("{}{}", spaces_after_val, suffix);
+
+                    lines.push(ConfigLine::KeyValue {
+                        key,
+                        value: val_trimmed.to_string(),
+                        prefix,
+                        suffix: full_suffix,
+                    });
+                } else if let Some(first_ws_idx) = trimmed.find(char::is_whitespace) {
+                    // Space/Tab-separated fallback (like kitty.conf)
+                    let key = trimmed[..first_ws_idx].to_string();
+                    let val_part = &trimmed[first_ws_idx..];
+                    
+                    // Separate comments from the value
+                    let mut clean_val = val_part;
+                    let mut suffix = String::new();
+                    
+                    if let Some(idx) = val_part.find(|c| c == '#' || c == ';') {
+                        let substring_before = &val_part[..idx];
+                        if idx == 0 || substring_before.ends_with(char::is_whitespace) {
+                            clean_val = substring_before;
+                            suffix = val_part[idx..].to_string();
+                        }
+                    }
+                    
+                    let key_leading_whitespace = line.len() - line.trim_start().len();
+                    let leading = &line[..key_leading_whitespace];
+                    
+                    let val_trimmed = clean_val.trim();
+                    let val_leading_whitespace = clean_val.len() - clean_val.trim_start().len();
+                    let separator_spaces = &clean_val[..val_leading_whitespace];
+                    
+                    let prefix = format!("{}{}{}", leading, key, separator_spaces);
+                    
+                    let _val_trailing_whitespace = clean_val.len() - val_leading_whitespace - val_trimmed.len();
+                    let spaces_after_val = &clean_val[val_leading_whitespace + val_trimmed.len()..];
+                    let full_suffix = format!("{}{}", spaces_after_val, suffix);
+
+                    lines.push(ConfigLine::KeyValue {
+                        key,
+                        value: val_trimmed.to_string(),
+                        prefix,
+                        suffix: full_suffix,
+                    });
+                } else {
+                    // Raw unrecognized line - preserve as comment
+                    lines.push(ConfigLine::Comment { text: line.to_string() });
+                }
+            }
+            
+            // Remove the last line if it's empty and was just created by split('\n') ending on newline
+            if let Some(ConfigLine::Empty) = lines.last() {
+                if content.ends_with('\n') {
+                    lines.pop();
+                }
+            }
+
+            Ok(lines)
+        }
+        Err(err) => {
+            let err_msg = match err.kind() {
+                io::ErrorKind::PermissionDenied => {
+                    format!(
+                        "Permission Denied: You do not have permission to read the file at '{}'.\nThis file might require root/sudo privileges.",
+                        path_str
+                    )
+                }
+                io::ErrorKind::NotFound => {
+                    format!("File Not Found: The file at '{}' does not exist.", path_str)
+                }
+                _ => format!("Failed to read file '{}': {}", path_str, err),
+            };
+            Err(err_msg)
+        }
+    }
+}
+
+#[tauri::command]
+fn save_config_file(path_str: String, lines: Vec<ConfigLine>) -> Result<(), String> {
+    let path = Path::new(&path_str);
+    if !path.is_absolute() {
+        return Err("Error: The path must be an absolute file path (e.g., /home/user/.config/app.conf).".to_string());
+    }
+
+    // Reconstruct file content
+    let mut content = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        match line {
+            ConfigLine::Comment { text } => {
+                content.push_str(text);
+            }
+            ConfigLine::Empty => {
+                // Empty line
+            }
+            ConfigLine::KeyValue { value, prefix, suffix, .. } => {
+                content.push_str(&format!("{}{}{}", prefix, value, suffix));
+            }
+        }
+        if i < lines.len() {
+            content.push('\n');
+        }
+    }
+
+    // Attempt to write the file
+    match fs::write(path, content) {
+        Ok(_) => Ok(()),
+        Err(err) => {
+            let err_msg = match err.kind() {
+                io::ErrorKind::PermissionDenied => {
+                    format!(
+                        "Permission Denied: You do not have permission to write to '{}'.\nSaving changes to this location requires root/sudo privileges.",
+                        path_str
+                    )
+                }
+                _ => format!("Failed to write file '{}': {}", path_str, err),
+            };
+            Err(err_msg)
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![read_config_file, save_config_file])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parsing_and_saving() {
+        let temp_dir = std::env::temp_dir();
+        let test_file = temp_dir.join("test_config.conf");
+        let path_str = test_file.to_string_lossy().to_string();
+
+        let original_content = "\
+# Test Config
+port = 8080
+host = 127.0.0.1  # Localhost only
+
+max_connections  =  500  ; Max connections
+";
+
+        fs::write(&test_file, original_content).unwrap();
+
+        // Test read
+        let parsed = read_config_file(path_str.clone()).unwrap();
+        assert_eq!(parsed.len(), 5);
+
+        // Verify KeyValues
+        match &parsed[1] {
+            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+                assert_eq!(key, "port");
+                assert_eq!(value, "8080");
+                assert_eq!(prefix, "port = ");
+                assert_eq!(suffix, "");
+            }
+            _ => panic!("Expected KeyValue"),
+        }
+
+        match &parsed[2] {
+            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+                assert_eq!(key, "host");
+                assert_eq!(value, "127.0.0.1");
+                assert_eq!(prefix, "host = ");
+                assert_eq!(suffix, "  # Localhost only");
+            }
+            _ => panic!("Expected KeyValue"),
+        }
+
+        match &parsed[4] {
+            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+                assert_eq!(key, "max_connections");
+                assert_eq!(value, "500");
+                assert_eq!(prefix, "max_connections  =  ");
+                assert_eq!(suffix, "  ; Max connections");
+            }
+            _ => panic!("Expected KeyValue"),
+        }
+
+        // Test modification and save
+        let mut modified = parsed.clone();
+        if let ConfigLine::KeyValue { value, .. } = &mut modified[1] {
+            *value = "9090".to_string();
+        }
+        if let ConfigLine::KeyValue { value, .. } = &mut modified[4] {
+            *value = "1000".to_string();
+        }
+
+        save_config_file(path_str.clone(), modified).unwrap();
+
+        let saved_content = fs::read_to_string(&test_file).unwrap();
+        let expected_content = "\
+# Test Config
+port = 9090
+host = 127.0.0.1  # Localhost only
+
+max_connections  =  1000  ; Max connections
+";
+        assert_eq!(saved_content, expected_content);
+
+        // Cleanup
+        let _ = fs::remove_file(test_file);
+    }
+
+    #[test]
+    fn test_parsing_whitespace_separated() {
+        let temp_dir = std::env::temp_dir();
+        let test_file = temp_dir.join("test_kitty_config.conf");
+        let path_str = test_file.to_string_lossy().to_string();
+
+        let original_content = "\
+# Kitty Terminal Configuration
+background_image /home/jakumi/Pictures/bluewin11.jpg
+background_opacity 1.0  # Set opacity to 100%
+
+window_padding_width 10
+";
+
+        fs::write(&test_file, original_content).unwrap();
+
+        let parsed = read_config_file(path_str.clone()).unwrap();
+        assert_eq!(parsed.len(), 5);
+
+        match &parsed[1] {
+            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+                assert_eq!(key, "background_image");
+                assert_eq!(value, "/home/jakumi/Pictures/bluewin11.jpg");
+                assert_eq!(prefix, "background_image ");
+                assert_eq!(suffix, "");
+            }
+            _ => panic!("Expected KeyValue for background_image"),
+        }
+
+        match &parsed[2] {
+            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+                assert_eq!(key, "background_opacity");
+                assert_eq!(value, "1.0");
+                assert_eq!(prefix, "background_opacity ");
+                assert_eq!(suffix, "  # Set opacity to 100%");
+            }
+            _ => panic!("Expected KeyValue for background_opacity"),
+        }
+
+        match &parsed[4] {
+            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+                assert_eq!(key, "window_padding_width");
+                assert_eq!(value, "10");
+                assert_eq!(prefix, "window_padding_width ");
+                assert_eq!(suffix, "");
+            }
+            _ => panic!("Expected KeyValue for window_padding_width"),
+        }
+
+        // Test modification and save
+        let mut modified = parsed.clone();
+        if let ConfigLine::KeyValue { value, .. } = &mut modified[2] {
+            *value = "0.85".to_string();
+        }
+
+        save_config_file(path_str.clone(), modified).unwrap();
+
+        let saved_content = fs::read_to_string(&test_file).unwrap();
+        let expected_content = "\
+# Kitty Terminal Configuration
+background_image /home/jakumi/Pictures/bluewin11.jpg
+background_opacity 0.85  # Set opacity to 100%
+
+window_padding_width 10
+";
+        assert_eq!(saved_content, expected_content);
+
+        // Cleanup
+        let _ = fs::remove_file(test_file);
+    }
+}
+
