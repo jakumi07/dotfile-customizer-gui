@@ -161,7 +161,7 @@ Installing via your system's package manager registers the app with your Desktop
 
 - **Fedora/RHEL (.rpm):**
   ```bash
-  sudo dnf localinstall src-tauri/target/release/bundle/rpm/dotfile-customizer-*.rpm
+  sudo dnf install src-tauri/target/release/bundle/rpm/dotfile-customizer-*.rpm
   ```
 - **Debian/Ubuntu (.deb):**
   ```bash
