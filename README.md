@@ -120,6 +120,56 @@ Launch the live hot-reloading desktop development interface:
 npm run tauri dev
 ```
 
+### 5. Build and Package for Production
+To package the application as a standalone, optimized native desktop application (AppImage, RPM, DEB depending on your system):
+```bash
+npm run tauri build
+```
+The compiled release executable and distribution packages will be generated in:
+`src-tauri/target/release/bundle/`
+
+- For Fedora/RHEL, you will find an `.rpm` package and an `.AppImage`.
+- For Debian/Ubuntu, you will find a `.deb` package and an `.AppImage`.
+
+---
+
+## 📦 How to Run as a Packaged Desktop App
+
+Once compiled, you can run and install Dotfile Customizer GUI like any other standard desktop utility on Linux:
+
+### Method 1: Using the Standalone AppImage (Recommended for instant use)
+The AppImage is highly portable and runs on any Linux distribution without installation:
+1. Navigate to the bundle directory:
+   ```bash
+   cd src-tauri/target/release/bundle/appimage/
+   ```
+2. Make the file executable:
+   ```bash
+   chmod +x dotfile-customizer_*.AppImage
+   ```
+3. Launch it directly:
+   ```bash
+   ./dotfile-customizer_*.AppImage
+   ```
+4. *Optional:* Move it to your local binaries folder to run it globally from anywhere:
+   ```bash
+   mv dotfile-customizer_*.AppImage ~/.local/bin/dotfile-customizer-gui
+   ```
+
+### Method 2: Installing Native Packages (Fedora / Ubuntu)
+Installing via your system's package manager registers the app with your Desktop Environment launcher (e.g., KDE KRunner, GNOME Applications menu):
+
+- **Fedora/RHEL (.rpm):**
+  ```bash
+  sudo dnf localinstall src-tauri/target/release/bundle/rpm/dotfile-customizer-*.rpm
+  ```
+- **Debian/Ubuntu (.deb):**
+  ```bash
+  sudo dpkg -i src-tauri/target/release/bundle/deb/dotfile-customizer_*.deb
+  ```
+
+Once installed, you can simply press your `Super` (Windows) key, type **Dotfile Customizer**, and hit enter to launch the GUI just like a regular application!
+
 ---
 
 ## 🔒 Error and Permission Demo
