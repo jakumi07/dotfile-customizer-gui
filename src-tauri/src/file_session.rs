@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{Read, Write};
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -70,10 +71,27 @@ struct Backup {
     identity: Identity,
 }
 
+// LOCAL macOS DEV PATCH (not for release): macOS has no O_PATH or /proc/self/fd.
+// Off Linux we open for reading non-blocking (so a FIFO cannot hang) and reopen
+// by real path; the identity checks after each reopen still detect a swapped file.
+#[cfg(target_os = "linux")]
+const PATH_ONLY: libc::c_int = libc::O_PATH;
+#[cfg(not(target_os = "linux"))]
+const PATH_ONLY: libc::c_int = libc::O_NONBLOCK;
+
+#[cfg(target_os = "linux")]
+fn fd_path(file: &File, _fallback: &Path) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+}
+#[cfg(not(target_os = "linux"))]
+fn fd_path(_file: &File, fallback: &Path) -> PathBuf {
+    fallback.to_path_buf()
+}
+
 pub(crate) fn open_regular(path: &Path) -> Result<(File, Metadata), String> {
     let handle = OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .custom_flags(PATH_ONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(path)
         .map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
     let metadata = handle
@@ -88,7 +106,7 @@ pub(crate) fn open_regular(path: &Path) -> Result<(File, Metadata), String> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
-        .open(format!("/proc/self/fd/{}", handle.as_raw_fd()))
+        .open(fd_path(&handle, path))
         .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
     let opened = file
         .metadata()
@@ -141,6 +159,21 @@ fn check_directory_safety(metadata: &Metadata) -> Result<(), String> {
     Ok(())
 }
 
+// macOS: refuse any BSD file flags (uchg, hidden, compressed, ...), mirroring the
+// Linux rule that only the harmless extent flag may be present.
+#[cfg(target_os = "macos")]
+fn check_inode_flags(file: &File) -> Result<(), String> {
+    use std::os::macos::fs::MetadataExt as _;
+    let metadata = file
+        .metadata()
+        .map_err(|e| format!("Cannot inspect filesystem flags safely: {e}"))?;
+    if metadata.st_flags() != 0 {
+        return Err("Cannot safely preserve this file's filesystem flags.".into());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 fn check_inode_flags(file: &File) -> Result<(), String> {
     let mut flags: libc::c_long = 0;
     let result = unsafe { libc::ioctl(file.as_raw_fd(), libc::FS_IOC_GETFLAGS, &mut flags) };
@@ -266,7 +299,7 @@ impl FileSession {
         let writable = OpenOptions::new()
             .write(true)
             .custom_flags(libc::O_NONBLOCK)
-            .open(format!("/proc/self/fd/{}", original.as_raw_fd()))
+            .open(fd_path(&original, &self.target))
             .map_err(|e| format!("Cannot write {}: {e}", self.target.display()))?;
         if Identity::from(
             &writable
@@ -291,7 +324,7 @@ impl FileSession {
         check_directory_safety(&directory_meta)?;
         // Anchor temporary files and the final rename to the opened directory,
         // even if its path is moved while the save is in progress.
-        let directory_path = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
+        let directory_path = fd_path(&directory, parent);
         let check_directory = || -> Result<(), String> {
             let current = fs::metadata(parent)
                 .map_err(|e| format!("Cannot inspect target directory: {e}"))?;
@@ -516,7 +549,7 @@ impl FileSession {
             .map_err(|e| format!("Cannot inspect backup directory: {e}"))?;
         check_directory_safety(&metadata)?;
         let name = backup.path.file_name().ok_or("Backup has no file name.")?;
-        let pinned = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())).join(name);
+        let pinned = fd_path(&directory, parent).join(name);
         let (_, current) = open_regular(&pinned)?;
         if Identity::from(&current) != backup.identity {
             return Err("The backup changed on disk; refusing to remove it.".into());
