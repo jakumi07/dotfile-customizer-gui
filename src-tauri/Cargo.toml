@@ -1,12 +1,14 @@
 [package]
-name = "dotfile-customizer"
+name = "dottinker"
 version = "0.1.0"
 description = "A simple config file editor"
 authors = ["Copilot"]
+license = "MIT"
+repository = "https://github.com/jakumi07/dottinker"
 edition = "2021"
 
 [lib]
-name = "dotfile_customizer_lib"
+name = "dottinker_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

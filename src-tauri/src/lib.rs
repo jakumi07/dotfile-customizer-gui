@@ -1,13 +1,14 @@
-#[cfg(test)]
-use std::{fs, io, path::Path};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(test)]
+use std::{fs, io, path::Path};
 use tauri::{Emitter, State};
 
-mod scanner;
+mod docs;
 pub mod document;
 mod file_session;
 mod guided;
+mod scanner;
 
 #[derive(Default)]
 struct ScanState(Mutex<Option<(String, Arc<AtomicBool>)>>);
@@ -16,45 +17,82 @@ struct ScanState(Mutex<Option<(String, Arc<AtomicBool>)>>);
 struct EditorState(Mutex<Option<file_session::FileSession>>);
 
 #[tauri::command]
-fn open_editor_file(state: State<'_, EditorState>, path: String) -> Result<file_session::OpenedFile, String> {
+fn open_editor_file(
+    state: State<'_, EditorState>,
+    path: String,
+) -> Result<file_session::OpenedFile, String> {
     let (session, opened) = file_session::FileSession::open(path)?;
-    *state.0.lock().map_err(|e| format!("Editor state error: {e}"))? = Some(session);
+    *state
+        .0
+        .lock()
+        .map_err(|e| format!("Editor state error: {e}"))? = Some(session);
     Ok(opened)
 }
 
 #[tauri::command]
-fn save_editor_file(state: State<'_, EditorState>, content: String, backup: bool, validate: bool) -> Result<file_session::SaveResult, String> {
-    let mut state = state.0.lock().map_err(|e| format!("Editor state error: {e}"))?;
-    state.as_mut().ok_or("No file is open.")?.save(&content, backup, validate)
+fn save_editor_file(
+    state: State<'_, EditorState>,
+    content: String,
+    backup: bool,
+    validate: bool,
+) -> Result<file_session::SaveResult, String> {
+    let mut state = state
+        .0
+        .lock()
+        .map_err(|e| format!("Editor state error: {e}"))?;
+    state
+        .as_mut()
+        .ok_or("No file is open.")?
+        .save(&content, backup, validate)
 }
 
 #[tauri::command]
 fn validate_editor_content(state: State<'_, EditorState>, content: String) -> Result<(), String> {
-    let state = state.0.lock().map_err(|e| format!("Editor state error: {e}"))?;
+    let state = state
+        .0
+        .lock()
+        .map_err(|e| format!("Editor state error: {e}"))?;
     state.as_ref().ok_or("No file is open.")?.validate(&content)
 }
 
 #[tauri::command]
-fn set_guided_option(kind: String, key: String, value: String, content: String) -> Result<String, String> {
+fn set_guided_option(
+    kind: String,
+    key: String,
+    value: String,
+    content: String,
+) -> Result<String, String> {
     guided::set_option(&kind, &key, &value, &content)
 }
 
 #[tauri::command]
 fn list_editor_backups(state: State<'_, EditorState>) -> Result<Vec<String>, String> {
-    let state = state.0.lock().map_err(|e| format!("Editor state error: {e}"))?;
+    let state = state
+        .0
+        .lock()
+        .map_err(|e| format!("Editor state error: {e}"))?;
     Ok(state.as_ref().ok_or("No file is open.")?.backups())
 }
 
 #[tauri::command]
 fn read_editor_backup(state: State<'_, EditorState>, path: String) -> Result<String, String> {
-    let state = state.0.lock().map_err(|e| format!("Editor state error: {e}"))?;
+    let state = state
+        .0
+        .lock()
+        .map_err(|e| format!("Editor state error: {e}"))?;
     state.as_ref().ok_or("No file is open.")?.read_backup(&path)
 }
 
 #[tauri::command]
 fn delete_editor_backup(state: State<'_, EditorState>, path: String) -> Result<(), String> {
-    let mut state = state.0.lock().map_err(|e| format!("Editor state error: {e}"))?;
-    state.as_mut().ok_or("No file is open.")?.delete_backup(&path)
+    let mut state = state
+        .0
+        .lock()
+        .map_err(|e| format!("Editor state error: {e}"))?;
+    state
+        .as_mut()
+        .ok_or("No file is open.")?
+        .delete_backup(&path)
 }
 
 #[tauri::command]
@@ -134,7 +172,10 @@ pub enum ConfigLine {
 fn read_config_file(path_str: String) -> Result<Vec<ConfigLine>, String> {
     let path = Path::new(&path_str);
     if !path.is_absolute() {
-        return Err("Error: The path must be an absolute file path (e.g., /home/user/.config/app.conf).".to_string());
+        return Err(
+            "Error: The path must be an absolute file path (e.g., /home/user/.config/app.conf)."
+                .to_string(),
+        );
     }
 
     // Try to open and read the file
@@ -147,16 +188,18 @@ fn read_config_file(path_str: String) -> Result<Vec<ConfigLine>, String> {
                 if trimmed.is_empty() {
                     lines.push(ConfigLine::Empty);
                 } else if trimmed.starts_with('#') || trimmed.starts_with(';') {
-                    lines.push(ConfigLine::Comment { text: line.to_string() });
+                    lines.push(ConfigLine::Comment {
+                        text: line.to_string(),
+                    });
                 } else if let Some((key_part, val_part)) = line.split_once('=') {
                     let key = key_part.trim().to_string();
-                    
+
                     // Separate comments from the value
                     let mut clean_val = val_part;
                     let mut suffix = String::new();
-                    
+
                     if let Some(idx) = val_part.find(|c| c == '#' || c == ';') {
-                        // Let's see if the comment character is preceded by a space or tab 
+                        // Let's see if the comment character is preceded by a space or tab
                         // to avoid splitting at hex codes like #ffffff or urls without spaces.
                         let substring_before = &val_part[..idx];
                         if idx == 0 || substring_before.ends_with(char::is_whitespace) {
@@ -164,20 +207,25 @@ fn read_config_file(path_str: String) -> Result<Vec<ConfigLine>, String> {
                             suffix = val_part[idx..].to_string();
                         }
                     }
-                    
+
                     let key_leading_whitespace = key_part.len() - key_part.trim_start().len();
                     let leading = &key_part[..key_leading_whitespace];
-                    
+
                     let key_trimmed = key_part.trim();
-                    let mid_spaces_before_eq = &key_part[key_leading_whitespace + key_trimmed.len()..];
-                    
+                    let mid_spaces_before_eq =
+                        &key_part[key_leading_whitespace + key_trimmed.len()..];
+
                     let val_trimmed = clean_val.trim();
                     let val_leading_whitespace = clean_val.len() - clean_val.trim_start().len();
                     let mid_spaces_after_eq = &clean_val[..val_leading_whitespace];
-                    
-                    let prefix = format!("{}{}{}={}", leading, key, mid_spaces_before_eq, mid_spaces_after_eq);
-                    
-                    let _val_trailing_whitespace = clean_val.len() - val_leading_whitespace - val_trimmed.len();
+
+                    let prefix = format!(
+                        "{}{}{}={}",
+                        leading, key, mid_spaces_before_eq, mid_spaces_after_eq
+                    );
+
+                    let _val_trailing_whitespace =
+                        clean_val.len() - val_leading_whitespace - val_trimmed.len();
                     let spaces_after_val = &clean_val[val_leading_whitespace + val_trimmed.len()..];
                     let full_suffix = format!("{}{}", spaces_after_val, suffix);
 
@@ -191,11 +239,11 @@ fn read_config_file(path_str: String) -> Result<Vec<ConfigLine>, String> {
                     // Space/Tab-separated fallback (like kitty.conf)
                     let key = trimmed[..first_ws_idx].to_string();
                     let val_part = &trimmed[first_ws_idx..];
-                    
+
                     // Separate comments from the value
                     let mut clean_val = val_part;
                     let mut suffix = String::new();
-                    
+
                     if let Some(idx) = val_part.find(|c| c == '#' || c == ';') {
                         let substring_before = &val_part[..idx];
                         if idx == 0 || substring_before.ends_with(char::is_whitespace) {
@@ -203,17 +251,18 @@ fn read_config_file(path_str: String) -> Result<Vec<ConfigLine>, String> {
                             suffix = val_part[idx..].to_string();
                         }
                     }
-                    
+
                     let key_leading_whitespace = line.len() - line.trim_start().len();
                     let leading = &line[..key_leading_whitespace];
-                    
+
                     let val_trimmed = clean_val.trim();
                     let val_leading_whitespace = clean_val.len() - clean_val.trim_start().len();
                     let separator_spaces = &clean_val[..val_leading_whitespace];
-                    
+
                     let prefix = format!("{}{}{}", leading, key, separator_spaces);
-                    
-                    let _val_trailing_whitespace = clean_val.len() - val_leading_whitespace - val_trimmed.len();
+
+                    let _val_trailing_whitespace =
+                        clean_val.len() - val_leading_whitespace - val_trimmed.len();
                     let spaces_after_val = &clean_val[val_leading_whitespace + val_trimmed.len()..];
                     let full_suffix = format!("{}{}", spaces_after_val, suffix);
 
@@ -225,10 +274,12 @@ fn read_config_file(path_str: String) -> Result<Vec<ConfigLine>, String> {
                     });
                 } else {
                     // Raw unrecognized line - preserve as comment
-                    lines.push(ConfigLine::Comment { text: line.to_string() });
+                    lines.push(ConfigLine::Comment {
+                        text: line.to_string(),
+                    });
                 }
             }
-            
+
             // Remove the last line if it's empty and was just created by split('\n') ending on newline
             if let Some(ConfigLine::Empty) = lines.last() {
                 if content.ends_with('\n') {
@@ -260,7 +311,10 @@ fn read_config_file(path_str: String) -> Result<Vec<ConfigLine>, String> {
 fn save_config_file(path_str: String, lines: Vec<ConfigLine>) -> Result<(), String> {
     let path = Path::new(&path_str);
     if !path.is_absolute() {
-        return Err("Error: The path must be an absolute file path (e.g., /home/user/.config/app.conf).".to_string());
+        return Err(
+            "Error: The path must be an absolute file path (e.g., /home/user/.config/app.conf)."
+                .to_string(),
+        );
     }
 
     // Reconstruct file content
@@ -273,7 +327,12 @@ fn save_config_file(path_str: String, lines: Vec<ConfigLine>) -> Result<(), Stri
             ConfigLine::Empty => {
                 // Empty line
             }
-            ConfigLine::KeyValue { value, prefix, suffix, .. } => {
+            ConfigLine::KeyValue {
+                value,
+                prefix,
+                suffix,
+                ..
+            } => {
                 content.push_str(&format!("{}{}{}", prefix, value, suffix));
             }
         }
@@ -300,12 +359,36 @@ fn save_config_file(path_str: String, lines: Vec<ConfigLine>) -> Result<(), Stri
     }
 }
 
+#[tauri::command]
+async fn lookup_setting_doc(
+    state: State<'_, docs::DocCache>,
+    path: String,
+    key: String,
+) -> Result<Option<String>, String> {
+    let cache = state.clone_handle();
+    tauri::async_runtime::spawn_blocking(move || docs::lookup(&cache, &path, &key))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(ScanState::default())
         .manage(EditorState::default())
-        .invoke_handler(tauri::generate_handler![open_editor_file, save_editor_file, validate_editor_content, set_guided_option, list_editor_backups, read_editor_backup, delete_editor_backup, scan_config_files, cancel_config_scan])
+        .manage(docs::DocCache::default())
+        .invoke_handler(tauri::generate_handler![
+            open_editor_file,
+            save_editor_file,
+            validate_editor_content,
+            set_guided_option,
+            list_editor_backups,
+            read_editor_backup,
+            delete_editor_backup,
+            scan_config_files,
+            cancel_config_scan,
+            lookup_setting_doc
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -336,7 +419,12 @@ max_connections  =  500  ; Max connections
 
         // Verify KeyValues
         match &parsed[1] {
-            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+            ConfigLine::KeyValue {
+                key,
+                value,
+                prefix,
+                suffix,
+            } => {
                 assert_eq!(key, "port");
                 assert_eq!(value, "8080");
                 assert_eq!(prefix, "port = ");
@@ -346,7 +434,12 @@ max_connections  =  500  ; Max connections
         }
 
         match &parsed[2] {
-            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+            ConfigLine::KeyValue {
+                key,
+                value,
+                prefix,
+                suffix,
+            } => {
                 assert_eq!(key, "host");
                 assert_eq!(value, "127.0.0.1");
                 assert_eq!(prefix, "host = ");
@@ -356,7 +449,12 @@ max_connections  =  500  ; Max connections
         }
 
         match &parsed[4] {
-            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+            ConfigLine::KeyValue {
+                key,
+                value,
+                prefix,
+                suffix,
+            } => {
                 assert_eq!(key, "max_connections");
                 assert_eq!(value, "500");
                 assert_eq!(prefix, "max_connections  =  ");
@@ -410,7 +508,12 @@ window_padding_width 10
         assert_eq!(parsed.len(), 5);
 
         match &parsed[1] {
-            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+            ConfigLine::KeyValue {
+                key,
+                value,
+                prefix,
+                suffix,
+            } => {
                 assert_eq!(key, "background_image");
                 assert_eq!(value, "/home/jakumi/Pictures/bluewin11.jpg");
                 assert_eq!(prefix, "background_image ");
@@ -420,7 +523,12 @@ window_padding_width 10
         }
 
         match &parsed[2] {
-            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+            ConfigLine::KeyValue {
+                key,
+                value,
+                prefix,
+                suffix,
+            } => {
                 assert_eq!(key, "background_opacity");
                 assert_eq!(value, "1.0");
                 assert_eq!(prefix, "background_opacity ");
@@ -430,7 +538,12 @@ window_padding_width 10
         }
 
         match &parsed[4] {
-            ConfigLine::KeyValue { key, value, prefix, suffix } => {
+            ConfigLine::KeyValue {
+                key,
+                value,
+                prefix,
+                suffix,
+            } => {
                 assert_eq!(key, "window_padding_width");
                 assert_eq!(value, "10");
                 assert_eq!(prefix, "window_padding_width ");
@@ -461,4 +574,3 @@ window_padding_width 10
         let _ = fs::remove_file(test_file);
     }
 }
-

@@ -1,68 +1,342 @@
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   line-height: 1.5;
   font-weight: 400;
-
   color-scheme: dark;
-  color: #f3f4f6;
-  background-color: #1b1d1f;
-
+  color: #e6e9e1;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
+* {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
-  display: flex;
-  place-content: center;
   min-width: 320px;
   min-height: 100vh;
 }
 
+#root {
+  width: min(100% - 4rem, 1024px);
+  margin: 0 auto;
+  padding-top: 3rem;
+}
+
+p {
+  max-width: 72ch;
+}
+
+button, input, select, textarea {
+  font: inherit;
+}
+
+button, input, select {
+  min-height: 2.5rem;
+}
+
+button {
+  border: 1px solid #666;
+  border-radius: 6px;
+  padding: 0.55rem 0.8rem;
+  background: transparent;
+  color: #edf1e9;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+button:not(:disabled):hover {
+  filter: brightness(1.13);
+  border-color: #b0b0b0;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+input:not([type="checkbox"]), select, textarea {
+  min-width: 0;
+  border: 1px solid #666;
+  border-radius: 6px;
+  padding: 0.55rem 0.7rem;
+  background: transparent;
+  color: #f0eee6;
+}
+
+input::placeholder {
+  color: #9aa79d;
+}
+
+input[type="checkbox"] {
+  min-height: auto;
+  accent-color: #a8c4ac;
+}
+
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
-  outline: 2px solid #3daee9 !important;
+  outline: 2px solid #d5b987 !important;
   outline-offset: 2px;
 }
 
-.guided {
-  border: 1px solid #4d5052;
-  padding: 1rem;
-  margin-bottom: 1rem;
+label {
+  color: #d8dfd7;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3.1rem;
+  height: 3.1rem;
+  color: #b8cdbb;
+  font-family: monospace;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.section-heading {
+  margin-bottom: 1.25rem;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border-bottom: 1px solid #444;
+  padding-bottom: 0.5rem;
+}
+
+.tabs[hidden] {
+  display: none;
+}
+
+.tabs button[aria-selected="true"] {
+  border-color: #a8c4ac;
+  color: #d3e6d5;
+  box-shadow: inset 0 -2px #a8c4ac;
+}
+
+.opening-intro {
+  padding: 2.5rem 0 1.5rem;
+}
+
+.opening-intro h2 {
+  max-width: 24ch;
+  margin: 0;
+  color: #f0eee6;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  line-height: 1.2;
+}
+
+.opening-intro p, .opening-section p {
+  color: #aebbb1;
+}
+
+.opening-section {
+  padding: 1.5rem 0;
+  border-top: 1px solid #444;
+}
+
+.opening-section h3 {
+  margin: 0 0 1rem;
+  color: #e8eee5;
+  font-size: 1.05rem;
+}
+
+.opening-menu {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.75rem;
+}
+
+.opening-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-height: 9rem;
+  padding: 1.2rem;
+  background: #222a23;
+  border-color: #536454;
+  text-align: left;
+}
+
+.opening-menu button strong {
+  color: #d3e6d5;
+  font-size: 1rem;
+}
+
+.opening-menu button span {
+  color: #bbc8bc;
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+.opening-current {
   overflow-wrap: anywhere;
 }
 
-.guided input, .guided select, .guided button {
-  max-width: 100%;
-  margin: 0.25rem 0;
+.editor-status {
+  border-radius: 999px;
+  padding: 0.25rem 0.65rem;
+  color: #c4dbc6;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.editor-status.is-dirty {
+  color: #e7c89b;
+}
+
+.guided {
+  padding: 1.5rem 0;
+  margin: 1.5rem 0 0;
+  border-top: 1px solid #444;
+  overflow-wrap: anywhere;
+}
+
+.guided h3, .source-heading {
+  margin: 0;
+  color: #e8eee5;
+  font-size: 1.05rem;
+}
+
+.guided p, .guided-reference {
+  color: #aebbb1;
+  font-size: 0.9rem;
+}
+
+.guided-type-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.25rem 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.field label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.guided-search {
+  max-width: 28rem;
+  margin-top: 1.25rem;
+}
+
+.guided-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 1.25rem;
+}
+
+.guided-options button {
+  min-height: 2.25rem;
+  border: 1px solid #666;
+  border-radius: 6px;
+  padding: 0.4rem 0.65rem;
+  background: transparent;
+  color: #d8e1d7;
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-align: left;
+}
+
+.guided-options button small {
+  color: #aab8ad;
+}
+
+.guided-options button[aria-pressed="true"] {
+  border-color: #a8c4ac;
+  color: #d3e6d5;
+  box-shadow: inset 0 -2px #a8c4ac;
+}
+
+.guided-detail {
+  padding: 1.25rem 0;
+  border-top: 1px solid #444;
+}
+
+.guided-detail h4 {
+  margin: 0;
+  color: #e5c396;
+}
+
+.guided-value-row {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.guided-value-row .field {
+  flex: 1 1 15rem;
 }
 
 .guided-matches {
+  padding: 0.75rem;
+  border-left: 2px solid #819c85;
+  color: #d7e4d7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-#root {
-  width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 2rem;
-  box-sizing: border-box;
+.guided-reference {
+  overflow-wrap: anywhere;
 }
 
-/* Scrollbar styling */
+.source-heading {
+  padding-top: 1.5rem;
+  border-top: 1px solid #444;
+}
+
+.result-button:hover:not(:disabled) {
+  background: #303030 !important;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
+
 ::-webkit-scrollbar-track {
-  background: #202326;
+  background: transparent;
 }
+
 ::-webkit-scrollbar-thumb {
-  background: #34383b;
+  background: #666;
   border-radius: 4px;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: #4a5054;
+
+@media (max-width: 600px) {
+  #root {
+    width: calc(100% - 2rem);
+    padding-top: 1.5rem;
+  }
+
+  .path-input-row {
+    flex-wrap: wrap;
+  }
+
+  .path-input-row input {
+    flex-basis: 100% !important;
+  }
+
+  .guided-type-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .scan-toolbar input {
+    flex-basis: 100% !important;
+  }
 }

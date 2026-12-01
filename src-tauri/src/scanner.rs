@@ -121,7 +121,9 @@ fn is_candidate_name(path: &Path) -> bool {
     if matches!(
         name.as_str(),
         ".netrc" | ".npmrc" | ".pypirc" | ".git-credentials"
-    ) || name.starts_with(".dotfile-customizer-backup-")
+    ) || name.starts_with(".dottinker-backup-")
+        || name.starts_with(".dottinker-stage-")
+        || name.starts_with(".dotfile-customizer-backup-")
         || name.starts_with(".dotfile-customizer-stage-")
         || ["credential", "password", "secret", "token", "cookie"]
             .iter()
@@ -229,6 +231,50 @@ fn classify(path: &Path) -> (&'static str, &'static str) {
     if matches!(name, "alacritty.toml" | ".alacritty.toml") {
         return ("Alacritty TOML (likely)", "guided options");
     }
+    if name == "settings.ini" && in_app_dir("gtk-3.0") {
+        return ("GTK 3 settings (likely)", "guided options");
+    }
+    if matches!(name, ".gitconfig" | "gitconfig")
+        || name == "config"
+            && path
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|parent| parent == "git" || parent == ".git")
+    {
+        return ("Git configuration (likely)", "guided options");
+    }
+    if name == "starship.toml" {
+        return ("Starship TOML (likely)", "guided options");
+    }
+    if name == "dunstrc" && in_app_dir("dunst") {
+        return ("Dunst configuration (likely)", "guided options");
+    }
+    let parent = path
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|part| part.to_str())
+        .unwrap_or("");
+    let known = match (parent, name) {
+        ("helix" | ".helix", "config.toml") => Some("Helix TOML (likely)"),
+        ("yazi", "yazi.toml") => Some("Yazi TOML (likely)"),
+        ("atuin" | ".atuin", "config.toml") => Some("Atuin TOML (likely)"),
+        (_, "rustfmt.toml" | ".rustfmt.toml") => Some("Rustfmt TOML (likely)"),
+        (".cargo", "config.toml" | "config") => Some("Cargo TOML (likely)"),
+        (_, "journald.conf") => Some("Systemd journal (likely)"),
+        (_, "logind.conf") => Some("Systemd login (likely)"),
+        (_, "resolved.conf") => Some("Systemd resolver (likely)"),
+        (_, "timesyncd.conf") => Some("Systemd time sync (likely)"),
+        (_, "coredump.conf") => Some("Systemd core dumps (likely)"),
+        ("gtk-4.0", "settings.ini") => Some("GTK 4 settings (likely)"),
+        ("foot", "foot.ini") => Some("Foot configuration (likely)"),
+        (_, ".editorconfig") => Some("EditorConfig (likely)"),
+        ("mako", "config") => Some("Mako configuration (likely)"),
+        ("mpv", "mpv.conf") => Some("MPV configuration (likely)"),
+        _ => None,
+    };
+    if let Some(format) = known {
+        return (format, "guided options");
+    }
     match path
         .extension()
         .and_then(|ext| ext.to_str())
@@ -264,8 +310,7 @@ impl<F: FnMut(usize, usize)> Scanner<'_, F> {
         }
     }
 
-    fn allowed_directory(&self, path: &Path) -> bool {
-        // Following a link to the home directory itself would scan all of it.
+    fn within_scan_boundary(&self, path: &Path) -> bool {
         if path == self.home || path == Path::new("/") {
             return false;
         }
@@ -293,6 +338,10 @@ impl<F: FnMut(usize, usize)> Scanner<'_, F> {
                 return;
             }
         };
+        if !self.within_scan_boundary(&canonical) {
+            self.warnings.outside_boundary += 1;
+            return;
+        }
         if self.files_seen.contains(&canonical) {
             return;
         }
@@ -316,15 +365,14 @@ impl<F: FnMut(usize, usize)> Scanner<'_, F> {
             self.warnings.inaccessible += 1;
             return;
         }
-        let known_terminal = name == "kitty.conf"
-            || (name.ends_with(".profile")
-                && path.components().any(|part| part.as_os_str() == "konsole"));
+        let (format, support) = classify(path);
         let structured = matches!(
             path.extension().and_then(|ext| ext.to_str()),
             Some("json" | "jsonc" | "yaml" | "yml" | "toml")
         );
-        if looks_editable(&sample) || ((known_terminal || structured) && looks_text(&sample)) {
-            let (format, support) = classify(path);
+        if looks_editable(&sample)
+            || ((support == "guided options" || structured) && looks_text(&sample))
+        {
             let location = if canonical.starts_with(&self.home) {
                 "user"
             } else if canonical.starts_with(&self.etc) {
@@ -367,10 +415,11 @@ impl<F: FnMut(usize, usize)> Scanner<'_, F> {
                     continue;
                 }
             };
-            if !self.allowed_directory(&canonical) {
+            if !self.within_scan_boundary(&canonical) {
                 self.warnings.outside_boundary += 1;
                 continue;
             }
+            // Track resolved paths to avoid both symlink cycles and duplicate scans.
             if !self.directories.insert(canonical) {
                 continue;
             }
@@ -633,6 +682,21 @@ fn scan(
         }
         Err(_) => scanner.warnings.inaccessible += 1,
     }
+    for (relative, app) in [
+        (".atuin/config.toml", "atuin"),
+        (".cargo/config.toml", "cargo"),
+        (".cargo/config", "cargo"),
+    ] {
+        if cancelled.load(Ordering::Relaxed) || !scanner.visit() {
+            break;
+        }
+        let path = home.join(relative);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => scanner.add_file(&path, app.to_string()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => scanner.warnings.inaccessible += 1,
+        }
+    }
     for root in &roots {
         if cancelled.load(Ordering::Relaxed) || scanner.limited {
             break;
@@ -860,9 +924,13 @@ mod tests {
             b"{\"token\": \"example\"}\n",
         );
         fixture.write(
+            &fixture.home.join(".config/app/.dottinker-backup-example"),
+            b"key=value\n",
+        );
+        fixture.write(
             &fixture
                 .home
-                .join(".config/app/.dotfile-customizer-backup-example"),
+                .join(".config/app/.dotfile-customizer-backup-legacy"),
             b"key=value\n",
         );
         let result = fixture.run(None, None);
@@ -872,6 +940,7 @@ mod tests {
                 .iter()
                 .any(|file| file.path == path.to_str().unwrap()));
         }
+
         assert!(result.files.iter().any(|file| file.name == "kitty.conf"
             && file.support == "guided options"
             && file.location == "user"));
@@ -886,7 +955,65 @@ mod tests {
         assert!(!result
             .files
             .iter()
-            .any(|file| file.name.starts_with(".dotfile-customizer-backup-")));
+            .any(|file| file.name.starts_with(".dottinker-backup-")
+                || file.name.starts_with(".dotfile-customizer-backup-")));
+    }
+
+    #[test]
+    fn discovers_new_guided_formats_even_when_empty() {
+        let fixture = Fixture::new();
+        let paths = [
+            fixture.home.join(".gitconfig"),
+            fixture.home.join(".config/git/config"),
+            fixture.home.join(".config/starship.toml"),
+            fixture.home.join(".config/dunst/dunstrc"),
+            fixture.home.join(".atuin/config.toml"),
+            fixture.home.join(".cargo/config.toml"),
+        ];
+        for path in &paths {
+            fixture.write(path, b"");
+        }
+
+        let result = fixture.run(None, None);
+        for path in paths {
+            assert!(
+                result
+                    .files
+                    .iter()
+                    .any(|file| file.path == path.to_str().unwrap()
+                        && file.support == "guided options"),
+                "Missing {}",
+                path.display()
+            );
+        }
+    }
+
+    #[test]
+    fn classifies_additional_formats() {
+        let paths = [
+            "/home/u/.config/helix/config.toml",
+            "/home/u/.config/yazi/yazi.toml",
+            "/home/u/.atuin/config.toml",
+            "/home/u/rustfmt.toml",
+            "/home/u/.cargo/config.toml",
+            "/etc/systemd/journald.conf",
+            "/etc/systemd/logind.conf",
+            "/etc/systemd/resolved.conf",
+            "/etc/systemd/timesyncd.conf",
+            "/etc/systemd/coredump.conf",
+            "/home/u/.config/gtk-4.0/settings.ini",
+            "/home/u/.config/foot/foot.ini",
+            "/home/u/.editorconfig",
+            "/home/u/.config/mako/config",
+            "/home/u/.config/mpv/mpv.conf",
+        ];
+        for path in paths {
+            assert_eq!(classify(Path::new(path)).1, "guided options", "{path}");
+        }
+        assert_eq!(
+            classify(Path::new("/home/u/.config/other/config")).1,
+            "unvalidated text"
+        );
     }
 
     #[test]
@@ -907,7 +1034,7 @@ mod tests {
     }
 
     #[test]
-    fn follows_allowed_links_deduplicates_cycles_and_reports_external_links() {
+    fn follows_allowed_links_and_rejects_external_links() {
         let fixture = Fixture::new();
         let config = fixture.home.join(".config/app");
         fixture.write(&config.join("config.conf"), b"key=value\n");
@@ -926,10 +1053,10 @@ mod tests {
         symlink(config.join("config.conf"), config.join("alias.conf")).unwrap();
 
         let result = fixture.run(None, None);
-        assert_eq!(result.files.len(), 3);
-        assert_eq!(result.warnings.outside_boundary, 2);
+        assert_eq!(result.files.len(), 2);
+        assert_eq!(result.warnings.outside_boundary, 3);
         assert!(result.files.iter().any(|file| file.name == "settings.conf"));
-        assert!(result.files.iter().any(|file| file.name == "linked.conf"));
+        assert!(!result.files.iter().any(|file| file.name == "linked.conf"));
         assert!(!result.files.iter().any(|file| file.name == "hidden.conf"));
     }
 

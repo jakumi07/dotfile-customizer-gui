@@ -289,6 +289,8 @@ impl FileSession {
             return Err("The target parent is not a directory.".into());
         }
         check_directory_safety(&directory_meta)?;
+        // Anchor temporary files and the final rename to the opened directory,
+        // even if its path is moved while the save is in progress.
         let directory_path = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
         let check_directory = || -> Result<(), String> {
             let current = fs::metadata(parent)
@@ -301,7 +303,7 @@ impl FileSession {
         };
         check_directory()?;
         let mut temp = Builder::new()
-            .prefix(".dotfile-customizer-stage-")
+            .prefix(".dottinker-stage-")
             .tempfile_in(&directory_path)
             .map_err(|e| {
                 format!(
@@ -353,11 +355,13 @@ impl FileSession {
         temp.as_file()
             .sync_all()
             .map_err(|e| format!("Cannot flush temporary file: {e}"))?;
+        // Recheck after staging; this reduces, but cannot eliminate, the race
+        // between the last check and replacement.
         self.check_current()?;
 
         let backup_path = if backup {
             let mut saved = Builder::new()
-                .prefix(".dotfile-customizer-backup-")
+                .prefix(".dottinker-backup-")
                 .tempfile_in(&directory_path)
                 .map_err(|e| format!("Cannot create backup: {e}"))?;
             saved
