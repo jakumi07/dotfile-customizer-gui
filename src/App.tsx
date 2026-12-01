@@ -3,8 +3,17 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import GuidedPanel from "./GuidedPanel";
+import { describeFile, type FileHelp, type FileInfo } from "./fileHelp";
+import { lookupSettingHelp, type SettingHelp } from "./settingHelp";
 
 type OpenedFile = { path: string; target: string; content: string; syntax: "JSON" | "TOML" | null };
+type Tab = "opening" | "manual" | "scanner" | "editor";
+const tabs: { id: Tab; label: string }[] = [
+  { id: "opening", label: "Opening" },
+  { id: "manual", label: "Manual path" },
+  { id: "scanner", label: "File scanner" },
+  { id: "editor", label: "File editor" },
+];
 
 type ScanProgress = { scanId: string; visited: number; found: number };
 type ScanResult = {
@@ -14,6 +23,10 @@ type ScanResult = {
   limited: boolean;
   visited: number;
 };
+
+function providerOf(app: string) {
+  return app.split(/[_-]/)[0] || app;
+}
 
 function changedLines(before: string, after: string) {
   const oldLines = before.split("\n");
@@ -29,7 +42,12 @@ function changedLines(before: string, after: string) {
   return { line: start + 1, before: oldLines.slice(start, oldEnd).join("\n"), after: newLines.slice(start, newEnd).join("\n") };
 }
 
+const SOURCE_LINE_HEIGHT = 20;
+const SOURCE_PADDING = 8;
+const HOVER_DELAY_MS = 300;
+
 export default function App() {
+  const [activeTab, setActiveTab] = useState<Tab>("opening");
   const [filePath, setFilePath] = useState("");
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
   const [targetPath, setTargetPath] = useState<string | null>(null);
@@ -42,6 +60,43 @@ export default function App() {
   const [reviewing, setReviewing] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hoverHelp, setHoverHelp] = useState<{ help: SettingHelp; x: number; y: number } | null>(null);
+  const [fileHelp, setFileHelp] = useState<{ help: FileHelp; x: number; y: number } | null>(null);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const hoverRequest = useRef(0);
+  const hoverLine = useRef(-1);
+
+  const hideHelp = () => {
+    window.clearTimeout(hoverTimer.current);
+    hoverRequest.current++;
+    hoverLine.current = -1;
+    setHoverHelp(null);
+  };
+  const showFileHelp = (file: FileInfo, event: React.MouseEvent) => {
+    if (fileHelp?.help.title === file.name && fileHelp.help.app === file.app && event.type === "mousemove") return;
+    const { clientX, clientY } = event;
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => setFileHelp({ help: describeFile(file), x: clientX + 12, y: clientY + 16 }), HOVER_DELAY_MS);
+  };
+  const hideFileHelp = () => {
+    window.clearTimeout(hoverTimer.current);
+    setFileHelp(null);
+  };
+  const handleSourceHover = (event: React.MouseEvent<HTMLTextAreaElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const line = Math.floor((event.clientY - box.top - SOURCE_PADDING + event.currentTarget.scrollTop) / SOURCE_LINE_HEIGHT);
+    if (line === hoverLine.current) return;
+    hideHelp();
+    hoverLine.current = line;
+    const { clientX, clientY } = event;
+    // Ignore documentation that arrives after the pointer has moved elsewhere.
+    const request = hoverRequest.current;
+    const text = content.replace(/\r\n/g, "\n");
+    hoverTimer.current = window.setTimeout(async () => {
+      const help = await lookupSettingHelp(loadedPath ?? "", text, line);
+      if (help && request === hoverRequest.current) setHoverHelp({ help, x: clientX + 12, y: clientY + 16 });
+    }, HOVER_DELAY_MS);
+  };
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const hasUnsavedChanges = content !== savedContent;
   const [scanRunning, setScanRunning] = useState(false);
@@ -51,10 +106,21 @@ export default function App() {
   const [scanProgress, setScanProgress] = useState({ visited: 0, found: 0 });
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [scanQuery, setScanQuery] = useState("");
+  const [readyOnly, setReadyOnly] = useState(false);
+  const [collapsedApps, setCollapsedApps] = useState<Set<string>>(new Set());
   const activeScan = useRef<string | null>(null);
   const scanCounter = useRef(0);
+  const focusTab = useRef<Tab | null>(null);
   const dirtyRef = useRef(false);
   dirtyRef.current = hasUnsavedChanges;
+
+  useEffect(() => {
+    if (focusTab.current === activeTab) {
+      document.getElementById(activeTab === "opening" ? "opening-title" : `tab-${activeTab}`)?.focus();
+      focusTab.current = null;
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     let active = true;
@@ -97,6 +163,7 @@ export default function App() {
       setFilePath(opened.path);
       setReviewing(false);
       setBackups([]);
+      selectTab("editor");
     } catch (err) {
       console.error("Load Error:", err);
       setError(String(err));
@@ -238,36 +305,138 @@ export default function App() {
   const newlineStyle = content.includes("\r\n") || (!content.includes("\n") && savedContent.includes("\r\n")) ? "\r\n" : "\n";
   const mixedNewlines = /\r(?!\n)/.test(content) ||
     (content.includes("\r\n") && /(^|[^\r])\n/.test(content));
-  const groups = new Map<string, ScanResult["files"]>();
-  for (const file of scanResult?.files ?? []) {
-    const group = groups.get(file.app) ?? [];
+  const query = scanQuery.trim().toLowerCase();
+  const matchingFiles = (scanResult?.files ?? []).filter((file) =>
+    (!readyOnly || file.support === "guided options") &&
+    (!query || [file.app, file.name, file.path, file.format, file.support, file.location].some((v) => v.toLowerCase().includes(query))));
+  const providers = new Map<string, Map<string, ScanResult["files"]>>();
+  for (const file of matchingFiles) {
+    const provider = providerOf(file.app);
+    const apps = providers.get(provider) ?? new Map<string, ScanResult["files"]>();
+    const group = apps.get(file.app) ?? [];
     group.push(file);
-    groups.set(file.app, group);
+    apps.set(file.app, group);
+    providers.set(provider, apps);
   }
+  const toggleGroup = (key: string) => setCollapsedApps((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
+  const renderApp = (app: string, files: ScanResult["files"]) => {
+    const key = `a:${app}`;
+    const collapsed = collapsedApps.has(key);
+    return (
+      <div key={key}>
+        <h4 style={styles.resultTitle}>
+          <button aria-expanded={!collapsed} onClick={() => toggleGroup(key)} style={styles.groupToggle}>
+            {collapsed ? "▸" : "▾"} {app} ({files.length})
+          </button>
+        </h4>
+        {!collapsed && <ul style={styles.resultItems}>
+          {files.map((file) => (
+            <li key={file.path} onMouseEnter={(e) => showFileHelp(file, e)} onMouseLeave={hideFileHelp}>
+              <button
+                className="result-button"
+                onClick={() => handleLoad(file.path)}
+                disabled={isLoading || hasUnsavedChanges}
+                style={{ ...styles.resultButton, ...(isLoading || hasUnsavedChanges ? styles.buttonDisabled : {}) }}
+              >
+                <strong>{file.name}</strong> <span style={styles.resultPath}>— {file.format}; {file.support}; {file.location} ({file.path})</span>
+              </button>
+            </li>
+          ))}
+        </ul>}
+      </div>
+    );
+  };
   const warningCount = scanResult
     ? Object.values(scanResult.warnings).reduce((sum, count) => sum + count, 0)
     : 0;
+  const selectTab = (tab: Tab) => {
+    hideHelp();
+    hideFileHelp();
+    if (tab !== activeTab) focusTab.current = tab;
+    setActiveTab(tab);
+  };
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next: number;
+    switch (event.key) {
+      case "ArrowRight": next = (index + 1) % tabs.length; break;
+      case "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break;
+      case "Home": next = 0; break;
+      case "End": next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectTab(tabs[next].id);
+  };
 
   return (
-    <div style={styles.container}>
+    <main style={styles.container}>
       {/* Header */}
       <header style={styles.header}>
         <div style={styles.logoContainer}>
-          <span style={styles.logoIcon}>⚙️</span>
-          <h1 style={styles.title}>Dotfile Customizer <span style={styles.badge}>MVP</span></h1>
+          <span className="brand-mark" aria-hidden="true">~/</span>
+          <div>
+            <h1 style={styles.title}>DotTinker</h1>
+          </div>
         </div>
-        <p style={styles.subtitle}>
-          Find and edit configuration files on any Linux desktop.
-        </p>
       </header>
 
+      <nav className="tabs" role="tablist" aria-label="Workspace" hidden={activeTab === "opening"}>
+        {tabs.map((tab, index) => (
+          <button key={tab.id} id={`tab-${tab.id}`} role="tab"
+            aria-selected={activeTab === tab.id} aria-controls={`panel-${tab.id}`}
+            tabIndex={activeTab === tab.id ? 0 : -1}
+            onClick={() => selectTab(tab.id)} onKeyDown={(event) => handleTabKeyDown(event, index)}>
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
+      <div role="tabpanel" id="panel-opening" aria-labelledby="opening-title" hidden={activeTab !== "opening"}>
+        <section className="opening-intro">
+          <h2 id="opening-title" tabIndex={-1}>A clearer way to edit your configuration</h2>
+          <p>Find a configuration file, make changes with guided options or the text editor, and review them before saving.</p>
+        </section>
+        <section className="opening-section" aria-labelledby="opening-navigation">
+          <h3 id="opening-navigation">Choose where to start</h3>
+          <nav className="opening-menu" aria-label="Getting started">
+            <button type="button" onClick={() => selectTab("manual")}>
+              <strong>Manual path</strong>
+              <span>Open a file when you already know its absolute path.</span>
+            </button>
+            <button type="button" onClick={() => selectTab("scanner")}>
+              <strong>File scanner</strong>
+              <span>Search common configuration locations and choose a file from the results.</span>
+            </button>
+            <button type="button" onClick={() => selectTab("editor")}>
+              <strong>File editor</strong>
+              <span>{loadedPath ? "Return to your open file and review your changes." : "View the editor and its guided settings."}</span>
+            </button>
+          </nav>
+          {loadedPath && <p className="opening-current">Open file: {loadedPath}{hasUnsavedChanges ? " (unsaved changes)" : ""}</p>}
+        </section>
+        <section className="opening-section" aria-labelledby="opening-tips">
+          <h3 id="opening-tips">Before you save</h3>
+          <p>Review the preview before saving. Private backups are enabled by default, and files are opened without elevated permissions.</p>
+        </section>
+      </div>
+
       {/* Path Loader Section */}
-      <section style={styles.section}>
-        <div style={styles.inputGroup}>
+      <div role="tabpanel" id="panel-manual" aria-labelledby="tab-manual" hidden={activeTab !== "manual"}>
+      <section style={styles.section} aria-labelledby="open-title">
+        <div className="section-heading">
+          <div>
+            <h2 id="open-title" style={styles.sectionTitle}>Open a configuration</h2>
+          </div>
+        </div>
+        <form style={styles.inputGroup} onSubmit={(event) => { event.preventDefault(); void handleLoad(filePath); }}>
           <label htmlFor="filePath" style={styles.label}>
             Absolute File Path
           </label>
-          <div style={styles.inputWithButton}>
+          <div className="path-input-row" style={styles.inputWithButton}>
             <input
               id="filePath"
               type="text"
@@ -278,7 +447,7 @@ export default function App() {
               disabled={isLoading}
             />
             <button
-              onClick={() => handleLoad(filePath)}
+              type="submit"
               style={{
                 ...styles.button,
                 ...(isLoading || hasUnsavedChanges ? styles.buttonDisabled : styles.buttonPrimary),
@@ -288,15 +457,17 @@ export default function App() {
               {isLoading ? "Loading..." : "Load File"}
             </button>
           </div>
-          <small style={styles.hint}>
-            Enter a path or scan for configuration candidates below.
-          </small>
-        </div>
+        </form>
+        {hasUnsavedChanges && <p style={styles.unsavedWarning}>Save or discard changes before opening a different file.</p>}
       </section>
+      </div>
 
+      <div role="tabpanel" id="panel-scanner" aria-labelledby="tab-scanner" hidden={activeTab !== "scanner"}>
       <section style={styles.section} aria-labelledby="scan-title">
         <div style={styles.scanHeader}>
-          <h2 id="scan-title" style={styles.sectionTitle}>Find configuration files</h2>
+          <div>
+            <h2 id="scan-title" style={styles.sectionTitle}>Find configuration files</h2>
+          </div>
           {scanRunning ? (
             <button onClick={handleCancelScan} disabled={!scanStarted || scanCancelling}
               style={{ ...styles.button, ...(!scanStarted || scanCancelling ? styles.buttonDisabled : styles.buttonPrimary) }}>
@@ -314,13 +485,22 @@ export default function App() {
           {" "}Also include system files (/etc, usually need administrator rights to save)
         </label>
         <p style={styles.scanNotice}>
-          Searches your home directory and standard user configuration locations
-          (including Flatpak and Snap apps). Results may contain sensitive
-          information. App names and editor compatibility
-          are estimates; review files carefully before editing. Some files may not be found.
+          Searches standard user configuration locations, including Flatpak and Snap.
+          Results may contain sensitive information; names and compatibility are estimates,
+          and some files may be missed.
         </p>
         {scanRunning && <p role="status">Scanning: {scanProgress.visited} entries checked, {scanProgress.found} candidates found.</p>}
         {scanError && <p role="alert" style={styles.scanError}>{scanError}</p>}
+        {fileHelp && (
+          <div role="tooltip" style={{ ...styles.settingHelp, left: fileHelp.x, top: fileHelp.y }}>
+            <strong>{fileHelp.help.title}</strong>
+            <div style={{ marginTop: "0.35rem" }}><em>App:</em> {fileHelp.help.app}</div>
+            {fileHelp.help.about && <div style={{ marginTop: "0.35rem" }}><em>About the app:</em> {fileHelp.help.about}</div>}
+            <div style={{ marginTop: "0.35rem" }}><em>What it is:</em> {fileHelp.help.what}</div>
+            <div style={{ marginTop: "0.35rem" }}><em>Changing it:</em> {fileHelp.help.impact}</div>
+            <small style={{ color: "#7f8c8d" }}>{fileHelp.help.note}</small>
+          </div>
+        )}
         {scanResult && (
           <>
             <p role="status">
@@ -337,30 +517,48 @@ export default function App() {
             {scanResult.files.length === 0 ? (
               <p>No configuration candidates found. You can still enter a path manually.</p>
             ) : (
-              <div style={styles.resultList}>
-                {[...groups].map(([app, files]) => (
-                  <div key={app} style={styles.resultGroup}>
-                    <h3 style={styles.resultTitle}>{app}</h3>
-                    <ul style={styles.resultItems}>
-                      {files.map((file) => (
-                        <li key={file.path}>
-                          <button
-                            onClick={() => handleLoad(file.path)}
-                            disabled={isLoading || hasUnsavedChanges}
-                            style={{ ...styles.resultButton, ...(isLoading || hasUnsavedChanges ? styles.buttonDisabled : {}) }}
-                          >
-                            <strong>{file.name}</strong> <span style={styles.resultPath}>— {file.format}; {file.support}; {file.location} ({file.path})</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+              <>
+              <div className="scan-toolbar" style={styles.scanToolbar}>
+                <input type="search" aria-label="Search scan results" placeholder="Search files, apps, paths..."
+                  value={scanQuery} onChange={(e) => setScanQuery(e.target.value)} style={styles.scanSearch} />
+                <button onClick={() => setCollapsedApps(new Set([...providers].flatMap(([p, apps]) => apps.size === 1 ? [`a:${[...apps.keys()][0]}`] : [`p:${p}`])))} style={styles.button}>Collapse all</button>
+                <button onClick={() => setCollapsedApps(new Set())} style={styles.button}>Expand all</button>
               </div>
+              <label style={styles.scanNotice}>
+                <input type="checkbox" checked={readyOnly} onChange={(e) => setReadyOnly(e.target.checked)} />
+                {" "}Only fully supported formats (ready-to-use editors)
+              </label>
+              {(query || readyOnly) && <p style={styles.scanNotice}>{matchingFiles.length} of {scanResult.files.length} candidates shown.</p>}
+              {matchingFiles.length === 0 && (
+                <p>
+                  No candidates match {readyOnly ? "the current filters" : "your search"}.{" "}
+                  <button onClick={() => { setScanQuery(""); setReadyOnly(false); }} style={styles.button}>Clear filters</button>
+                </p>
+              )}
+              <div style={styles.resultList}>
+                {[...providers].map(([provider, apps]) => {
+                  if (apps.size === 1) return <div key={`p:${provider}`} style={styles.resultGroup}>{renderApp(...[...apps][0])}</div>;
+                  const key = `p:${provider}`;
+                  const collapsed = collapsedApps.has(key);
+                  const total = [...apps.values()].reduce((sum, files) => sum + files.length, 0);
+                  return (
+                    <div key={key} style={styles.resultGroup}>
+                      <h3 style={styles.resultTitle}>
+                        <button aria-expanded={!collapsed} onClick={() => toggleGroup(key)} style={styles.groupToggle}>
+                          {collapsed ? "▸" : "▾"} {provider} ({apps.size} apps, {total} files)
+                        </button>
+                      </h3>
+                      {!collapsed && <div style={styles.providerBody}>{[...apps].map(([app, files]) => renderApp(app, files))}</div>}
+                    </div>
+                  );
+                })}
+              </div>
+              </>
             )}
           </>
         )}
       </section>
+      </div>
 
       {/* Status Messages */}
       {error && (
@@ -378,25 +576,27 @@ export default function App() {
         </div>
       )}
 
+      <div role="tabpanel" id="panel-editor" aria-labelledby="tab-editor" hidden={activeTab !== "editor"}>
       <section style={styles.section}>
         <div style={styles.formHeader}>
-          <h2 style={styles.sectionTitle}>Advanced text editor</h2>
+          <div>
+            <h2 style={styles.sectionTitle}>Configuration editor</h2>
+          </div>
+          {loadedPath && <span className={hasUnsavedChanges ? "editor-status is-dirty" : "editor-status"}>{hasUnsavedChanges ? "Unsaved changes" : "Ready to edit"}</span>}
         </div>
         {loadedPath && <p style={styles.loadedPath}>Loaded: {loadedPath}</p>}
         {targetPath && loadedPath !== targetPath && <p style={styles.loadedPath}>Resolved target: {targetPath}</p>}
         {!loadedPath ? (
           <div style={styles.emptyState}>
             <p>No configuration loaded yet.</p>
-            <p style={{ fontSize: "0.9rem", color: "#7f8c8d" }}>
-              Enter an absolute path above and click <strong>Load File</strong>.
-            </p>
           </div>
         ) : (
           <>
             <GuidedPanel key={loadedPath} path={loadedPath} content={content} disabled={isLoading || mixedNewlines}
               onChange={(updated) => { setContent(updated); setReviewing(false); setError(null); }}
               onError={setError} onBusyChange={setIsLoading} />
-            <p style={styles.scanNotice}>Editing shell or system configuration can affect your machine. Syntax checks do not verify application settings or guarantee safety.</p>
+            <h3 className="source-heading">Write your own configuration</h3>
+            <p style={styles.scanNotice}>Shell and system settings can affect your machine. Syntax checks do not verify application behavior or guarantee safety.</p>
             {syntax ? <label><input type="checkbox" checked={validate} disabled={isLoading}
               onChange={(e) => { setValidate(e.target.checked); setReviewing(false); }} /> Validate {syntax} syntax before saving</label>
               : <p style={styles.scanNotice}>No syntax validation is available for this file; advanced editing is unvalidated.</p>}
@@ -404,13 +604,32 @@ export default function App() {
             <label htmlFor="source">File contents</label>
             <textarea id="source" value={content.replace(/\r\n/g, "\n")}
               onChange={(e) => { setContent(e.target.value.replace(/\n/g, newlineStyle)); setReviewing(false); }}
-              readOnly={mixedNewlines} disabled={isLoading}
-              style={{ ...styles.kvInput, minHeight: "24rem", resize: "vertical", display: "block", marginTop: "0.5rem" }} />
+              readOnly={mixedNewlines} disabled={isLoading} wrap="off" aria-describedby={hoverHelp ? "setting-help" : undefined}
+              onMouseMove={handleSourceHover} onMouseLeave={hideHelp} onScroll={hideHelp} onKeyDown={hideHelp}
+              style={{ ...styles.kvInput, minHeight: "24rem", resize: "vertical", display: "block", marginTop: "0.5rem", lineHeight: `${SOURCE_LINE_HEIGHT}px`, padding: `${SOURCE_PADDING}px` }} />
+            {hoverHelp && (
+              <div id="setting-help" role="tooltip" style={{ ...styles.settingHelp, left: hoverHelp.x, top: hoverHelp.y }}>
+                <strong>{hoverHelp.help.key}</strong>
+                {hoverHelp.help.value && <div>Current value: <code>{hoverHelp.help.value}</code></div>}
+                {hoverHelp.help.what ? <div style={{ marginTop: "0.35rem" }}><em>What it does:</em> {hoverHelp.help.what}</div> : <div style={{ marginTop: "0.35rem" }}>No description available.</div>}
+                {hoverHelp.help.effect && <div style={{ marginTop: "0.35rem" }}><em>Changing it:</em> {hoverHelp.help.effect}</div>}
+                {hoverHelp.help.source && <small style={{ color: "#7f8c8d" }}>Source: {hoverHelp.help.source}</small>}
+              </div>
+            )}
           </>
         )}
       </section>
 
       {loadedPath && (
+        <>
+        {backups.length > 0 && <section style={styles.section}>
+          <h2 style={styles.sectionTitle}>Backups from this session</h2>
+          <p>Restore stages the backup for review; it does not immediately write the file. Backups from earlier sessions remain on disk and can be opened manually.</p>
+          <ul>{backups.map((path) => <li key={path} style={{ overflowWrap: "anywhere", marginBottom: "0.75rem" }}>
+            {path}{" "}<button disabled={isLoading} onClick={() => handleBackup(path, "restore")}>Restore</button>{" "}
+            <button disabled={isLoading} onClick={() => handleBackup(path, "delete")}>Remove</button>
+          </li>)}</ul>
+        </section>}
         <footer style={styles.footer}>
           {hasUnsavedChanges && (
             <>
@@ -421,14 +640,6 @@ export default function App() {
               </button>
             </>
           )}
-          {backups.length > 0 && <section style={styles.section}>
-            <h2 style={styles.sectionTitle}>Backups from this session</h2>
-            <p>Restore stages the backup for review; it does not immediately write the file. Backups from earlier sessions remain on disk and can be opened manually.</p>
-            <ul>{backups.map((path) => <li key={path} style={{ overflowWrap: "anywhere", marginBottom: "0.75rem" }}>
-              {path}{" "}<button disabled={isLoading} onClick={() => handleBackup(path, "restore")}>Restore</button>{" "}
-              <button disabled={isLoading} onClick={() => handleBackup(path, "delete")}>Remove</button>
-            </li>)}</ul>
-          </section>}
           <button
             onClick={handleReview}
             style={{
@@ -441,6 +652,7 @@ export default function App() {
             Review changes
           </button>
         </footer>
+        </>
       )}
       {reviewing && hasUnsavedChanges && (() => {
         const changes = changedLines(savedContent, content);
@@ -459,57 +671,39 @@ export default function App() {
           <button onClick={() => setReviewing(false)} disabled={isLoading} style={{ ...styles.button, ...styles.buttonSecondary }}>Cancel</button>
         </section>;
       })()}
-    </div>
+      </div>
+    </main>
   );
 }
 
-// Breeze Dark Style Colors and Layout Styles
 const styles = {
   container: {
     display: "flex",
     flexDirection: "column" as const,
-    gap: "1.5rem",
+    gap: "0",
     paddingBottom: "4rem",
   },
   header: {
-    borderBottom: "1px solid #4d5052",
-    paddingBottom: "1rem",
+    borderBottom: "1px solid #444",
+    paddingBottom: "2rem",
   },
   logoContainer: {
     display: "flex",
     alignItems: "center",
-    gap: "0.75rem",
-  },
-  logoIcon: {
-    fontSize: "2rem",
+    gap: "1rem",
   },
   title: {
-    fontSize: "1.75rem",
-    fontWeight: "bold",
+    fontSize: "clamp(1.6rem, 3vw, 2.15rem)",
+    fontWeight: "650",
     margin: 0,
-    color: "#fcfcfc",
+    color: "#f0eee6",
     display: "flex",
     alignItems: "center",
     gap: "0.5rem",
   },
-  badge: {
-    fontSize: "0.75rem",
-    background: "#3daee9",
-    color: "#ffffff",
-    padding: "0.15rem 0.4rem",
-    borderRadius: "4px",
-    textTransform: "uppercase" as const,
-  },
-  subtitle: {
-    color: "#bdc3c7",
-    margin: "0.25rem 0 0 0",
-    fontSize: "0.95rem",
-  },
   section: {
-    background: "#2a2e32",
-    borderRadius: "6px",
-    padding: "1.5rem",
-    border: "1px solid #4d5052",
+    padding: "2rem 0",
+    borderBottom: "1px solid #444",
   },
   inputGroup: {
     display: "flex",
@@ -519,7 +713,7 @@ const styles = {
   label: {
     fontSize: "0.9rem",
     fontWeight: "600",
-    color: "#3daee9",
+    color: "#d8dfd7",
   },
   inputWithButton: {
     display: "flex",
@@ -527,21 +721,21 @@ const styles = {
   },
   textInput: {
     flex: 1,
-    background: "#232629",
-    border: "1px solid #4d5052",
-    borderRadius: "4px",
-    padding: "0.6rem 0.8rem",
-    color: "#fcfcfc",
+    background: "transparent",
+    border: "1px solid #666",
+    borderRadius: "6px",
+    padding: "0.7rem 0.85rem",
+    color: "#f0eee6",
     fontSize: "0.95rem",
     fontFamily: "monospace",
     outline: "none",
     transition: "border-color 0.2s",
-    boxShadow: "inset 0 1px 3px rgba(0,0,0,0.2)",
+    minWidth: 0,
   },
   button: {
     cursor: "pointer",
     padding: "0.6rem 1.2rem",
-    borderRadius: "4px",
+    borderRadius: "6px",
     border: "none",
     fontWeight: "600",
     fontSize: "0.95rem",
@@ -549,20 +743,17 @@ const styles = {
     outline: "none",
   },
   buttonPrimary: {
-    background: "#3daee9",
-    color: "#ffffff",
-    ":hover": {
-      background: "#1d99f3",
-    },
+    background: "#d0d0cc",
+    color: "#1c1c1c",
   },
   buttonDisabled: {
-    background: "#4d5052",
-    color: "#7f8c8d",
+    background: "#3d3d3d",
+    color: "#b3b3b3",
     cursor: "not-allowed",
   },
   buttonSecondary: {
-    background: "#4d5052",
-    color: "#fcfcfc",
+    background: "#444",
+    color: "#f0f0f0",
   },
   scanHeader: {
     display: "flex",
@@ -572,26 +763,47 @@ const styles = {
     flexWrap: "wrap" as const,
   },
   scanNotice: {
-    color: "#bdc3c7",
+    color: "#aebbb1",
     fontSize: "0.9rem",
   },
   scanError: {
-    color: "#f9ebeb",
+    color: "#e5b7a9",
   },
   resultList: {
     maxHeight: "360px",
     overflowY: "auto" as const,
-    border: "1px solid #4d5052",
-    borderRadius: "4px",
+    borderTop: "1px solid #444",
+    borderBottom: "1px solid #444",
   },
   resultGroup: {
-    padding: "0.75rem",
-    borderBottom: "1px solid #4d5052",
+    padding: "0.85rem 0",
+    borderBottom: "1px solid #444",
+  },
+  scanToolbar: {
+    display: "flex",
+    gap: "0.5rem",
+    flexWrap: "wrap" as const,
+    margin: "0.5rem 0",
+  },
+  scanSearch: {
+    flex: 1,
+    padding: "0.4rem 0.6rem",
+  },
+  providerBody: {
+    paddingLeft: "1rem",
+  },
+  groupToggle: {
+    background: "none",
+    border: "none",
+    color: "inherit",
+    font: "inherit",
+    cursor: "pointer",
+    padding: 0,
   },
   resultTitle: {
     margin: "0 0 0.4rem",
     fontSize: "1rem",
-    color: "#fcfcfc",
+    color: "#e6e9e1",
   },
   resultItems: {
     listStyle: "none",
@@ -603,30 +815,36 @@ const styles = {
     width: "100%",
     textAlign: "left" as const,
     padding: "0.4rem",
-    color: "#fcfcfc",
+    color: "#e6e9e1",
     background: "transparent",
     border: 0,
     cursor: "pointer",
     overflowWrap: "anywhere" as const,
   },
   resultPath: {
-    color: "#bdc3c7",
+    color: "#aebbb1",
     fontFamily: "monospace",
     fontSize: "0.85rem",
   },
+  settingHelp: {
+    position: "fixed" as const,
+    zIndex: 10,
+    maxWidth: "26rem",
+    padding: "0.6rem 0.8rem",
+    background: "#262626",
+    color: "#eff2eb",
+    border: "1px solid #666",
+    borderRadius: "6px",
+    fontSize: "0.85rem",
+    pointerEvents: "none" as const,
+  },
   loadedPath: {
-    color: "#bdc3c7",
+    color: "#aebbb1",
     fontSize: "0.85rem",
     overflowWrap: "anywhere" as const,
   },
-  hint: {
-    color: "#7f8c8d",
-    fontSize: "0.8rem",
-    marginTop: "0.25rem",
-  },
   errorAlert: {
-    background: "#3a1515",
-    borderLeft: "4px solid #ed1515",
+    borderLeft: "4px solid #c78874",
     borderRadius: "4px",
     padding: "1rem",
     color: "#f9ebeb",
@@ -640,8 +858,7 @@ const styles = {
     fontFamily: "monospace",
   },
   successAlert: {
-    background: "#153a1a",
-    borderLeft: "4px solid #11d116",
+    borderLeft: "4px solid #91b897",
     borderRadius: "4px",
     padding: "1rem",
     color: "#ebf9ec",
@@ -652,21 +869,14 @@ const styles = {
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: "1rem",
-    borderBottom: "1px solid #4d5052",
-    paddingBottom: "0.5rem",
+    gap: "1rem",
+    flexWrap: "wrap" as const,
   },
   sectionTitle: {
-    fontSize: "1.1rem",
-    fontWeight: "bold",
+    fontSize: "1.25rem",
+    fontWeight: "650",
     margin: 0,
-    color: "#fcfcfc",
-  },
-  statsBadge: {
-    fontSize: "0.8rem",
-    color: "#bdc3c7",
-    background: "#232629",
-    padding: "0.2rem 0.5rem",
-    borderRadius: "4px",
+    color: "#f0eee6",
   },
   emptyState: {
     display: "flex",
@@ -674,7 +884,7 @@ const styles = {
     alignItems: "center",
     justifyContent: "center",
     padding: "3rem 1rem",
-    color: "#bdc3c7",
+    color: "#aebbb1",
     textAlign: "center" as const,
     gap: "0.25rem",
   },
@@ -682,83 +892,42 @@ const styles = {
     display: "flex",
     flexDirection: "column" as const,
     gap: "0.4rem",
-    background: "#232629",
+    background: "transparent",
     padding: "1rem",
     borderRadius: "6px",
     maxHeight: "450px",
     overflowY: "auto" as const,
-    border: "1px solid #4d5052",
-  },
-  commentLine: {
-    color: "#7f8c8d",
-    fontFamily: "monospace",
-    fontSize: "0.85rem",
-    fontStyle: "italic",
-    padding: "0.1rem 0",
-    whiteSpace: "pre-wrap" as const,
-  },
-  emptyLine: {
-    height: "0.75rem",
-  },
-  kvRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: "1rem",
-    padding: "0.3rem 0",
-    borderBottom: "1px solid rgba(255,255,255,0.03)",
-  },
-  kvLabelContainer: {
-    flex: "0 0 200px",
-    maxWidth: "250px",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap" as const,
-  },
-  kvLabel: {
-    fontFamily: "monospace",
-    fontSize: "0.9rem",
-    fontWeight: "bold",
-    color: "#fcfcfc",
-  },
-  kvValueContainer: {
-    flex: 1,
+    border: "1px solid #555",
   },
   kvInput: {
     width: "100%",
     boxSizing: "border-box" as const,
-    background: "#2a2e32",
-    border: "1px solid #4d5052",
-    borderRadius: "4px",
+    background: "transparent",
+    border: "1px solid #666",
+    borderRadius: "6px",
     padding: "0.4rem 0.6rem",
-    color: "#fcfcfc",
+    color: "#e9eee7",
     fontFamily: "monospace",
     fontSize: "0.9rem",
     outline: "none",
     transition: "border-color 0.2s",
-    ":focus": {
-      borderColor: "#3daee9",
-    },
   },
   footer: {
     display: "flex",
     justifyContent: "flex-end",
     alignItems: "center",
-    gap: "1.5rem",
-    background: "#2a2e32",
-    padding: "1rem 1.5rem",
-    borderRadius: "6px",
-    border: "1px solid #4d5052",
+    gap: "1rem",
+    flexWrap: "wrap" as const,
+    padding: "1.25rem 0",
+    borderBottom: "1px solid #444",
   },
   unsavedWarning: {
-    color: "#e67e22",
+    color: "#d8b27f",
     fontSize: "0.9rem",
     fontWeight: "600",
   },
   buttonSave: {
-    background: "#27ae60",
-    color: "#ffffff",
-    ":hover": {
-      background: "#2ecc71",
-    },
+    background: "#d0d0cc",
+    color: "#1c1c1c",
   },
 };

@@ -631,7 +631,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "dotfile-customizer"
+name = "dottinker"
 version = "0.1.0"
 dependencies = [
  "libc",

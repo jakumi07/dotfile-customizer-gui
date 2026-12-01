@@ -1,29 +1,81 @@
-# Dotfile Customizer GUI ⚙️
+# DotTinker
 
-A minimalist, high-fidelity graphical user interface for viewing and editing Linux configuration files ("dotfiles") and system settings. Built as an MVP using **Tauri (v2, Rust backend)** and **React (TypeScript, Vite frontend)**. 
+DotTinker is a Linux desktop app for finding, reviewing, and editing configuration files ("dotfiles"). It combines a text editor with guided options for selected applications.
 
-Optimized with a **Breeze Dark** inspired style suited for Linux desktop environments such as Fedora with KDE Plasma.
+It is early software: review changes before saving and keep a separate backup of important files. DotTinker never asks for elevated permissions or runs configuration files.
 
----
+## Features
 
-## 🚀 Key Features
-
-- **Guided terminal settings:** Search and add or update a small, curated set of Kitty, Konsole profile and Alacritty TOML options without writing their syntax. Values are checked before staging. Application versions and effective values are not automatically detected.
-- **Advanced text editing:** Open UTF-8 files up to 2 MiB, including INI, TOML, JSON, JSONC, YAML and shell files. JSON and TOML syntax checks are enabled by default and can be explicitly disabled; other raw text is not syntax-validated. Files with mixed line endings are read-only to prevent accidental normalization.
+- **Configuration options:** Search configuration types and browse settings for editors, development tools, desktop appearance, media, notifications, terminal applications and system services. Values are checked before staging. Application versions and effective values are not automatically detected.
+- **Write your own configuration:** Edit the file directly below the options, including files without guided support. Open UTF-8 files up to 2 MiB, including INI, TOML, JSON, JSONC, YAML and shell files. JSON and TOML syntax checks are enabled by default and can be explicitly disabled; other raw text is not syntax-validated. Files with mixed line endings are read-only to prevent accidental normalization.
 - **Review and recovery:** Preview changed lines, detect common external changes, and create private backups by default before saving. Backups can be disabled, staged for restoration, or removed during the editing session.
+- **Hover Help:**
+  - Hovering a setting line in the editor shows what it does and what changing it does, from the built-in catalogs or the local man page (offline, via `man`). Unknown settings show their key, value and "No description available". Hovering a file in the scan results shows which app it belongs to, what the file is, and what changing it affects.
 - **Linux Configuration Discovery:**
   - Scans common user and system configuration locations on demand and groups likely files by inferred application name.
   - Shows progress, supports cancellation, and reports skipped locations and incomplete scans.
   - Opens a selected result in the editor without requiring the path to be remembered.
 - **Permission & Safety Guardrails:** No privilege escalation or execution of configuration files. Saves require the existing user's permissions and may be refused if safe replacement cannot be established.
 
----
+## Download and install
 
-## 🔎 Finding configuration files
+The initial release targets **64-bit x86 Linux**. Download a package and its checksum from the [GitHub releases page](https://github.com/jakumi07/dottinker/releases). Releases are marked as pre-releases while the app is being tested. Check the release notes for available formats, tested distributions, and known limitations; not every package format is available for every release.
 
-Click **Scan for files** and select a result to open it. Scanning is local, read-only and unprivileged; it does not search the whole disk. By default it covers your own files; tick **Also include system files** to add `/etc`. The scan includes:
+In a terminal, change to your downloads directory and verify the downloaded file using the checksum in the release:
+
+```bash
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+The file you intend to use must appear in the output and report `OK`. A checksum verifies the download against the release's checksum file; it does not independently establish who published it.
+
+### Debian or Ubuntu (.deb)
+
+If a `.deb` is available, install the downloaded package with the package manager, substituting the actual file name:
+
+```bash
+sudo apt install ./DotTinker_VERSION_amd64.deb
+```
+
+Open **DotTinker** from the applications menu. To uninstall, use `sudo apt remove dot-tinker`.
+
+### Fedora or compatible distributions (.rpm)
+
+If an `.rpm` is available:
+
+```bash
+sudo dnf install ./DotTinker-VERSION.x86_64.rpm
+```
+
+Replace the example with the downloaded file name, then open **DotTinker** from the applications menu. Uninstall with `sudo dnf remove dot-tinker`.
+
+### AppImage
+
+If an AppImage is available, make the downloaded file executable and run it:
+
+```bash
+chmod +x ./DotTinker-VERSION.AppImage
+./DotTinker-VERSION.AppImage
+```
+
+Replace the example with the downloaded file name. An AppImage may require FUSE and compatible system libraries; it is not guaranteed to run on every distribution. Remove the downloaded file to uninstall it.
+
+### First use
+
+1. Start DotTinker as your normal user, not as root.
+2. Select **File scanner** and click **Scan for files**, or use **Manual path** to open a known absolute path.
+3. Select a result, edit the text or stage a guided option, and choose **Review changes**.
+4. Inspect the preview and select **Confirm save**. A private backup is created by default next to the file.
+5. To undo a recent save, select **Restore** on a session backup, review the staged text, and confirm the save. See [Editing and safety](#editing-and-safety) for recovery across sessions and important limitations.
+
+## Finding configuration files
+
+The app starts on the **Opening** page, where an expanded menu offers **Manual path**, **File scanner**, and **File editor**. On the other pages, use the compact tab bar to navigate or return to Opening. Successfully opening a file switches to **File editor**; switching tabs preserves your current edits and scan results.
+
+On **File scanner**, click **Scan for files** and select a result to open it. Scanning is local, read-only and unprivileged; it does not search the whole disk. By default it covers your own files; tick **Also include system files** to add `/etc`. The scan includes:
 
 - Direct hidden files in the home directory, `~/.config`, and `XDG_CONFIG_HOME` when set.
+- Atuin and Cargo configuration files in `~/.atuin` and `~/.cargo` (other files in those directories are not scanned).
 - Konsole profiles in `$XDG_DATA_HOME/konsole` (or `~/.local/share/konsole` by default).
 - Flatpak `~/.var/app/*/config` and Snap `~/snap/*/{current,common}/.config`.
 - With system files enabled: `XDG_CONFIG_DIRS` (or `/etc/xdg` by default) and `/etc`.
@@ -34,7 +86,7 @@ If scanning reports `Command scan_config_files not found`, the frontend may be t
 
 The scanner follows directory and file symlinks only when their resolved targets remain within the home directory, `/etc`, or explicitly configured XDG roots. It does not follow links to the home directory itself or outside those boundaries. It avoids directory cycles and duplicate files. Invalid XDG paths, inaccessible entries, non-UTF-8 paths, and skipped links are reported; cancellation returns partial results. Scan duration depends on the size and responsiveness of these locations.
 
-Results are **candidates**, not a complete list or a guarantee of safe editing. App names, format and support labels are inferred from paths, not verified against installed applications or file content; location labels describe the resolved target relative to home and `/etc`. The scanner samples up to 8 KiB per candidate, skips files over 2 MiB, and stops after 100,000 visited entries or a limit on app roots. It looks for setting-like lines as well as known terminal files and JSON, JSONC, YAML and TOML files. It excludes obvious binary files, documentation, backups, key files and some credential-like names, but cannot reliably identify all secrets. It can miss valid files or include files the editor does not understand. Configurations can contain sensitive data, and system files may require additional permissions to save. Paths not discovered can still be entered manually.
+Results are **candidates**, not a complete list or a guarantee of safe editing. App names, format and support labels are inferred from paths, not verified against installed applications or file content; location labels describe the resolved target relative to home and `/etc`. The scanner samples up to 8 KiB per candidate, skips files over 2 MiB, and stops after 100,000 visited entries or a limit on app roots. It looks for setting-like lines as well as known supported files and JSON, JSONC, YAML and TOML files. It excludes obvious binary files, documentation, backups, key files and some credential-like names, but cannot reliably identify all secrets. It can miss valid files or include files the editor does not understand. Configurations can contain sensitive data, and system files may require additional permissions to save. Paths not discovered can still be entered manually.
 
 Save or discard unsaved changes before opening another file. Changing the path field does not change the destination of a save: saves always target the successfully loaded file.
 
@@ -42,9 +94,15 @@ Save or discard unsaved changes before opening another file. Changing the path f
 
 ## Editing and safety
 
-The guided catalog covers a limited set of options for Kitty, Konsole `.profile` files (not `konsolerc`), and Alacritty TOML configuration (0.13 or later). Choose the correct format; detection from a path is only a hint. Examples are not necessarily application defaults, and an installed application may support different options. Kitty includes and continued lines, duplicate settings, KConfig modifiers and ambiguous sections require advanced editing. Konsole profile inheritance and Alacritty imports are not resolved. A local setting may not be the effective value. See the [Kitty reference](https://sw.kovidgoyal.net/kitty/conf/), [Konsole profile properties](https://github.com/KDE/konsole/blob/master/src/profile/Profile.cpp), and [Alacritty reference](https://alacritty.org/config-alacritty.html).
+The options catalog covers Kitty, Konsole `.profile` files (not `konsolerc`), Alacritty TOML (0.13 or later), GTK 3 and 4 `settings.ini`, Git, Starship, Dunst, Helix, Yazi, Atuin, Rustfmt, Cargo, Foot, EditorConfig, Mako, MPV, and systemd's journald, logind, resolved, timesyncd and coredump configuration files. Options are a limited selection based on application documentation, not usage statistics. Other files are editable as text. Use **Search configuration types** to filter the selector; detection from a path is only a hint. Select an option and enter a value to stage it in the same text editor below. The initial value is an example, not the current value or necessarily the application default.
 
-The catalog's example Kitty directives were checked with the Kitty 0.47.1 parser. Konsole 26.08.3 recognized the listed profile properties and started offscreen with a disposable profile. These checks do not establish compatibility with every version or verify effective appearance; Alacritty was not available for a native runtime check.
+Kitty includes and continued lines, Git continued lines or implicit values, MPV includes or explicit default profiles, duplicate settings, KConfig modifiers and ambiguous sections require direct text editing. EditorConfig options edit only the `[*]` section, and Mako options edit global settings only; other matching rules can override them. Includes, inherited settings, desktop settings managers, application settings, and service drop-ins are not resolved, so a local value may not be effective. Dunst rules and display system can change how settings apply. Git author details can become public in commits, and Git runs the configured editor command. Systemd service settings can affect the whole system and may require a restart; system files require existing write permissions.
+
+References: [Kitty](https://sw.kovidgoyal.net/kitty/conf/), [Konsole](https://github.com/KDE/konsole/blob/master/src/profile/Profile.cpp), [Alacritty](https://alacritty.org/config-alacritty.html), [GTK 3](https://docs.gtk.org/gtk3/class.Settings.html), [Git](https://git-scm.com/docs/git-config), [Starship](https://starship.rs/config/), and [Dunst](https://dunst-project.org/documentation/).
+
+Additional references: [Helix](https://docs.helix-editor.com/editor.html), [Yazi](https://yazi-rs.github.io/docs/configuration/yazi/), [Atuin](https://docs.atuin.sh/main/configuration/config/), [Rustfmt](https://rust-lang.github.io/rustfmt/), [Cargo](https://doc.rust-lang.org/cargo/reference/config.html), [GTK 4](https://docs.gtk.org/gtk4/class.Settings.html), [Foot](https://man.archlinux.org/man/foot.ini.5), [EditorConfig](https://editorconfig.org/), [Mako](https://man.archlinux.org/man/mako.5), [MPV](https://mpv.io/manual/stable/), and systemd [journald](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html), [logind](https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html), [resolved](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html), [timesyncd](https://www.freedesktop.org/software/systemd/man/latest/timesyncd.conf.html) and [coredump](https://www.freedesktop.org/software/systemd/man/latest/coredump.conf.html).
+
+Earlier Kitty catalog examples were checked with the Kitty 0.47.1 parser. Konsole 26.08.3 recognized the listed profile properties and started offscreen with a disposable profile. These checks do not establish compatibility with every version or verify effective appearance; Alacritty was not available for a native runtime check.
 
 The advanced editor checks JSON and TOML syntax by default, but does not check application-specific semantics; JSONC, YAML, shell, INI and other formats are unvalidated. Syntax checks can be explicitly turned off for advanced editing. The application does not evaluate scripts, includes, or configuration commands. Review the before/after preview before saving; even valid settings can affect the machine or be rejected by an application. Some applications automatically reload modified files.
 
@@ -52,16 +110,16 @@ On save, the application checks the loaded file's contents, identity and resolve
 
 The revision check is not an atomic compare-and-swap: another process with permission to modify the file can still race the final replacement. Avoid simultaneous edits, especially in shared or untrusted directories. If a conflict is reported, copy any staged text elsewhere before discarding it and reloading the file. Failures after replacement are reported separately because the file may already have changed.
 
-Backups are enabled by default and stored as `.dotfile-customizer-backup-*` files alongside the resolved target, with owner-only permissions no broader than the original. They contain potentially sensitive configuration data and are not deleted automatically. The application lists backups made in the current editing session; **Restore** stages their contents for review and **Remove** deletes them after confirmation. Backups from earlier sessions remain on disk: to restore one, open it, copy its contents, then open the target and paste and review them. File deletion does not guarantee secure erasure. Disabling backups removes this recovery option.
+Backups are enabled by default and stored as `.dottinker-backup-*` files alongside the resolved target, with owner-only permissions no broader than the original. Backups created by earlier versions use the `.dotfile-customizer-backup-*` prefix; they remain on disk and are still excluded from scan results. Backups contain potentially sensitive configuration data and are not deleted automatically. The application lists backups made in the current editing session; **Restore** stages their contents for review and **Remove** deletes them after confirmation. Backups from earlier sessions remain on disk: to restore one, open it, copy its contents, then open the target and paste and review them. File deletion does not guarantee secure erasure. Disabling backups removes this recovery option.
 
 System paths are not elevated: permission or metadata errors are reported rather than invoking sudo. Privileged editing is not implemented.
 
 ---
 
-## 🛠️ Project Structure
+## Project structure
 
 ```text
-dotfile-customizer/
+dottinker/
 ├── package.json               # Node.js dependencies and Tauri dev script
 ├── tsconfig.json              # TypeScript compilation setup
 ├── vite.config.ts             # Vite configurations tailored for Tauri
@@ -70,7 +128,7 @@ dotfile-customizer/
 │   ├── App.tsx                # Main React App interface
 │   ├── GuidedPanel.tsx        # Curated terminal options
 │   ├── main.tsx               # App initializer
-│   └── index.css              # Custom Breeze Dark global styles
+│   └── index.css              # Application layout and styles
 └── src-tauri/                 # Backend Tauri core (Rust)
     ├── Cargo.toml             # Rust dependencies
     ├── build.rs               # Tauri native builds
@@ -85,11 +143,9 @@ dotfile-customizer/
         └── main.rs            # Entry point of the Tauri app
 ```
 
----
+## Build from source
 
-## 📦 Prerequisites
-
-Before running this application, ensure your Linux system has the necessary dependencies installed for Tauri:
+These are development prerequisites, not requirements for installing a release package. Install the Linux dependencies for Tauri:
 
 ### Fedora
 ```bash
@@ -110,82 +166,28 @@ Ensure you have Node.js 22.12+ (22.x), 24.x, or 26+ and Rust (stable) installed.
 
 ---
 
-## ⚙️ Getting Started & Run Instructions
-
-Follow these simple commands to run the application in development or build mode:
-
-### 1. Install Dependencies
+Install dependencies from the lockfile:
 ```bash
-npm install
+npm ci
 ```
 
-### 2. Run tests
-To verify editor workflows and backend behavior:
+Run the frontend and backend tests:
 ```bash
 npm test
-cd src-tauri
-cargo test
-cd ..
+cargo test --manifest-path src-tauri/Cargo.toml --locked
 ```
 
-### 3. Run in Development Mode
-Launch the live hot-reloading desktop development interface:
+Run the app in development mode:
 ```bash
 npm run tauri dev
 ```
 
-### 4. Build and Package for Production
-To package the application as a standalone, optimized native desktop application (AppImage, RPM, DEB depending on your system):
+Build release packages:
 ```bash
 npm run tauri build
 ```
-The compiled release executable and distribution packages will be generated in:
-`src-tauri/target/release/bundle/`
+The bundle output is normally in `src-tauri/target/release/bundle/`; the available formats and build dependencies depend on the host. A successful build alone does not establish compatibility with another distribution.
 
-- For Fedora/RHEL, you will find an `.rpm` package and an `.AppImage`.
-- For Debian/Ubuntu, you will find a `.deb` package and an `.AppImage`.
-
----
-
-## 📦 How to Run as a Packaged Desktop App
-
-Once compiled, you can run and install Dotfile Customizer GUI like any other standard desktop utility on Linux:
-
-### Method 1: Using the Standalone AppImage (Recommended for instant use)
-The AppImage is highly portable and runs on any Linux distribution without installation:
-1. Navigate to the bundle directory:
-   ```bash
-   cd src-tauri/target/release/bundle/appimage/
-   ```
-2. Make the file executable:
-   ```bash
-   chmod +x dotfile-customizer_*.AppImage
-   ```
-3. Launch it directly:
-   ```bash
-   ./dotfile-customizer_*.AppImage
-   ```
-4. *Optional:* Move it to your local binaries folder to run it globally from anywhere:
-   ```bash
-   mv dotfile-customizer_*.AppImage ~/.local/bin/dotfile-customizer-gui
-   ```
-
-### Method 2: Installing Native Packages (Fedora / Ubuntu)
-Installing via your system's package manager registers the app with your Desktop Environment launcher (e.g., KDE KRunner, GNOME Applications menu):
-
-- **Fedora/RHEL (.rpm):**
-  ```bash
-  sudo dnf install src-tauri/target/release/bundle/rpm/dotfile-customizer-*.rpm
-  ```
-- **Debian/Ubuntu (.deb):**
-  ```bash
-  sudo dpkg -i src-tauri/target/release/bundle/deb/dotfile-customizer_*.deb
-  ```
-
-Once installed, you can simply press your `Super` (Windows) key, type **Dotfile Customizer**, and hit enter to launch the GUI just like a regular application!
-
----
-
-## 🔒 Permission errors
+## Permission errors
 
 Permission failures are displayed without requesting elevation. Test permission handling using disposable files rather than sensitive or live system files, and avoid running the application as root.

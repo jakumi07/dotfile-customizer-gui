@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
+import { detectedKind } from "./GuidedPanel";
+import { lookupSettingHelp } from "./settingHelp";
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), onClose: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
@@ -27,13 +29,103 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+function renderApp() {
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: /Manual path/ }));
+}
+
 describe("editor workflow", () => {
-  it("stages a guided option, previews it, and preserves edits on save conflict", async () => {
+  it("starts with the expanded menu and supports keyboard navigation and returning to Opening", () => {
     render(<App />);
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByRole("heading", { name: "A clearer way to edit your configuration" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /File scanner/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /File editor/ })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Absolute File Path" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Manual path/ }));
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Manual path" }));
+    expect(screen.getByLabelText("Absolute File Path")).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(screen.getByText("No configuration loaded yet.")).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: "Home" });
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "A clearer way to edit your configuration" }));
+    fireEvent.click(screen.getByRole("button", { name: /File editor/ }));
+    expect(screen.getByText("No configuration loaded yet.")).toBeTruthy();
+  });
+
+  it("keeps the manual path visible on failure and preserves edits when switching tabs", async () => {
+    mocks.invoke.mockRejectedValueOnce("Cannot open file");
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/tmp/example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    expect(await screen.findByText("Cannot open file")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Manual path" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    fireEvent.change(await screen.findByLabelText("File contents"), { target: { value: "edited\n" } });
+    expect(screen.getByRole("tab", { name: "File editor" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: "Manual path" }));
+    expect((screen.getByRole("button", { name: "Load File" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(screen.getByRole("tabpanel")).getByText("Save or discard changes before opening a different file.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "File editor" }));
+    expect((screen.getByLabelText("File contents") as HTMLTextAreaElement).value).toBe("edited\n");
+    fireEvent.click(screen.getByRole("tab", { name: "Opening" }));
+    expect(screen.getByText(/Open file: .*unsaved changes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /File editor/ }));
+    expect((screen.getByLabelText("File contents") as HTMLTextAreaElement).value).toBe("edited\n");
+  });
+
+  it("opens a path when the path form is submitted", async () => {
+    renderApp();
+    const path = screen.getByLabelText("Absolute File Path");
+    fireEvent.change(path, { target: { value: "/home/user/.config/kitty/kitty.conf" } });
+    fireEvent.submit(path.closest("form")!);
+    await screen.findByLabelText("File contents");
+    expect(mocks.invoke).toHaveBeenCalledWith("open_editor_file", { path: "/home/user/.config/kitty/kitty.conf" });
+  });
+
+  it.each([
+    ["/home/u/.config/helix/config.toml", "helix"],
+    ["/home/u/.config/yazi/yazi.toml", "yazi"],
+    ["/home/u/.atuin/config.toml", "atuin"],
+    ["/home/u/rustfmt.toml", "rustfmt"],
+    ["/home/u/.cargo/config.toml", "cargo"],
+    ["/etc/systemd/journald.conf", "journald"],
+    ["/etc/systemd/logind.conf", "logind"],
+    ["/etc/systemd/resolved.conf", "resolved"],
+    ["/etc/systemd/timesyncd.conf", "timesyncd"],
+    ["/etc/systemd/coredump.conf", "coredump"],
+    ["/home/u/.config/gtk-4.0/settings.ini", "gtk4"],
+    ["/home/u/.config/foot/foot.ini", "foot"],
+    ["/home/u/.editorconfig", "editorconfig"],
+    ["/home/u/.config/mako/config", "mako"],
+    ["/home/u/.config/mpv/mpv.conf", "mpv"],
+  ])("recognizes %s", (path, kind) => {
+    expect(detectedKind(path)).toBe(kind);
+  });
+
+  it("filters configuration types and selects one without changing file contents", async () => {
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/home/user/.config/kitty/kitty.conf" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    const source = await screen.findByLabelText("File contents");
+    fireEvent.change(screen.getByLabelText("Search configuration types"), { target: { value: "yAZi" } });
+    expect(screen.getByRole("option", { name: "Yazi file manager" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "MPV media player" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Configuration type"), { target: { value: "yazi" } });
+    expect(screen.getByRole("button", { name: /Show hidden files/ })).toBeTruthy();
+    expect((source as HTMLTextAreaElement).value).toBe("font_size 11\n");
+    fireEvent.change(screen.getByLabelText("Search configuration types"), { target: { value: "not-a-format" } });
+    expect(screen.getByText("No configuration types match your search.")).toBeTruthy();
+    expect((screen.getByLabelText("Configuration type") as HTMLSelectElement).value).toBe("yazi");
+  });
+
+  it("stages a guided option, previews it, and preserves edits on save conflict", async () => {
+    renderApp();
     fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/home/user/.config/kitty/kitty.conf" } });
     fireEvent.click(screen.getByRole("button", { name: "Load File" }));
     await screen.findByLabelText("File contents");
-    fireEvent.change(screen.getByLabelText("Setting"), { target: { value: "font_size" } });
+    fireEvent.click(screen.getByRole("button", { name: /Font size \(font_size\)/ }));
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "14" } });
     fireEvent.click(screen.getByText("Add or update setting"));
     await waitFor(() => expect((screen.getByLabelText("File contents") as HTMLTextAreaElement).value).toBe("font_size 14\n"));
@@ -47,7 +139,147 @@ describe("editor workflow", () => {
     expect((screen.getByLabelText("File contents") as HTMLTextAreaElement).value).toBe("font_size 14\n");
   });
 
+  it("offers searchable options above the editable source and stages changes together", async () => {
+    mocks.invoke.mockImplementation((command: string) => {
+      if (command === "open_editor_file") return Promise.resolve({
+        path: "/home/user/.config/kitty/kitty.conf", target: "/home/user/.config/kitty/kitty.conf",
+        content: "font_size 11\n", syntax: null,
+      });
+      if (command === "set_guided_option") return Promise.resolve("font_size 15\n# manual\ncursor_shape beam\n");
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/home/user/.config/kitty/kitty.conf" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    const source = await screen.findByLabelText("File contents");
+    expect(screen.getByText("Write your own configuration").compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Search settings"), { target: { value: "cursor" } });
+    expect(screen.queryByRole("button", { name: /Font size \(font_size\)/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Cursor shape \(cursor_shape\)/ }));
+    fireEvent.change(source, { target: { value: "font_size 15\n# manual\n" } });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "beam" } });
+    fireEvent.click(screen.getByText("Add or update setting"));
+    await waitFor(() => expect((source as HTMLTextAreaElement).value).toContain("cursor_shape beam"));
+    expect(mocks.invoke).toHaveBeenCalledWith("set_guided_option", expect.objectContaining({
+      key: "cursor_shape", value: "beam", content: "font_size 15\n# manual\n",
+    }));
+    fireEvent.click(screen.getByText("Review changes"));
+    expect(screen.getByText(/# manual/, { selector: "pre" })).toBeTruthy();
+  });
+
+  it("shows a tooltip for a hovered setting, with a fallback for unknown ones", async () => {
+    mocks.invoke.mockImplementation((command: string) => {
+      if (command === "open_editor_file") return Promise.resolve({
+        path: "/home/user/.config/kitty/kitty.conf", target: "/home/user/.config/kitty/kitty.conf",
+        content: "font_size 11\nmystery_option 1\n", syntax: null,
+      });
+      if (command === "lookup_setting_doc") return Promise.resolve(null);
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/home/user/.config/kitty/kitty.conf" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    const source = await screen.findByLabelText("File contents");
+    source.getBoundingClientRect = () => ({ top: 0, left: 0, bottom: 100, right: 100, width: 100, height: 100, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.mouseMove(source, { clientX: 10, clientY: 10 });
+    const tip = await screen.findByRole("tooltip");
+    expect(tip.textContent).toContain("Font size in points");
+    expect(tip.textContent).toContain("Changing it:");
+    expect(tip.textContent).toContain("Accepts a number from 1 to 100.");
+    expect(tip.textContent).not.toContain("proportionally");
+    fireEvent.mouseMove(source, { clientX: 10, clientY: 30 });
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toContain("No description available."));
+    expect(screen.getByRole("tooltip").textContent).toContain("mystery_option");
+    fireEvent.mouseLeave(source);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("reports failed local documentation lookups while keeping the fallback", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      mocks.invoke.mockRejectedValueOnce("backend unavailable");
+      const help = await lookupSettingHelp("/tmp/example.conf", "unknown=value", 0);
+      expect(help?.what).toBeNull();
+      expect(error).toHaveBeenCalledWith("Could not look up local documentation:", "backend unavailable");
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("keeps the raw editor available for unsupported files", async () => {
+    mocks.invoke.mockResolvedValue({ path: "/tmp/example", target: "/tmp/example", content: "custom=true\n", syntax: null });
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/tmp/example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    const source = await screen.findByLabelText("File contents");
+    expect(screen.getByText(/No options are available for this file yet/)).toBeTruthy();
+    fireEvent.change(source, { target: { value: "custom=false\n" } });
+    expect((source as HTMLTextAreaElement).value).toBe("custom=false\n");
+  });
+
+  it("detects GTK 3 settings and presents appearance options", async () => {
+    mocks.invoke.mockResolvedValue({ path: "/home/user/.config/gtk-3.0/settings.ini", target: "/home/user/.config/gtk-3.0/settings.ini", content: "[Settings]\n", syntax: null });
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/home/user/.config/gtk-3.0/settings.ini" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    await screen.findByLabelText("File contents");
+    expect((screen.getByLabelText("Configuration type") as HTMLSelectElement).value).toBe("gtk3");
+    expect(screen.getByRole("button", { name: /Application theme \(gtk-theme-name\)/ })).toBeTruthy();
+    expect(screen.getByText(/Desktop settings managers and applications can override/)).toBeTruthy();
+  });
+
+  it.each([
+    ["/home/user/.gitconfig", "git", "Commit author name", "user.name", "Example", "[user]\nname = \"Example\"\n"],
+    ["/home/user/.config/starship.toml", "starship", "Blank line before prompt", "add_newline", "false", "add_newline = false\n"],
+    ["/home/user/.config/dunst/dunstrc", "dunst", "Notification width", "width", "450", "[global]\nwidth=450\n"],
+  ])("detects and stages options for %s", async (path, kind, label, key, value, updated) => {
+    mocks.invoke.mockImplementation((command: string) => {
+      if (command === "open_editor_file") return Promise.resolve({ path, target: path, content: "", syntax: null });
+      if (command === "set_guided_option") return Promise.resolve(updated);
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: path } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    const source = await screen.findByLabelText("File contents");
+    expect((screen.getByLabelText("Configuration type") as HTMLSelectElement).value).toBe(kind);
+    fireEvent.click(screen.getByRole("button", { name: `${label} (${key})` }));
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value } });
+    fireEvent.click(screen.getByText("Add or update setting"));
+    await waitFor(() => expect((source as HTMLTextAreaElement).value).toBe(updated));
+    expect(mocks.invoke).toHaveBeenCalledWith("set_guided_option", { kind, key, value, content: "" });
+  });
+
   describe("scanner", () => {
+    it("opens a scan result in the editor and retains results after switching back", async () => {
+      mocks.invoke.mockImplementation((command: string) => {
+        if (command === "scan_config_files") return Promise.resolve({
+          files: [{ app: "kitty", name: "kitty.conf", path: "/tmp/kitty.conf", format: "Plain text", support: "Advanced", location: "User" }],
+          warnings: { inaccessible: 0, outsideBoundary: 0, nonUtf8Paths: 0, invalidXdgPaths: 0 },
+          cancelled: false, limited: false, visited: 1,
+        });
+        if (command === "open_editor_file") return Promise.resolve({
+          path: "/tmp/kitty.conf", target: "/tmp/kitty.conf", content: "font_size 11\n", syntax: null,
+        });
+        throw new Error(`Unexpected command: ${command}`);
+      });
+      render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: /File scanner/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
+      fireEvent.click(await screen.findByRole("button", { name: /kitty\.conf/ }));
+      await screen.findByLabelText("File contents");
+      expect(screen.getByRole("tab", { name: "File editor" }).getAttribute("aria-selected")).toBe("true");
+      fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
+      expect(screen.getByRole("button", { name: /kitty\.conf/ })).toBeTruthy();
+      fireEvent.click(screen.getByRole("tab", { name: "File editor" }));
+      fireEvent.change(screen.getByLabelText("File contents"), { target: { value: "edited\n" } });
+      fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
+      expect((screen.getByRole("button", { name: /kitty\.conf/ }) as HTMLButtonElement).disabled).toBe(true);
+      expect(within(screen.getByRole("tabpanel")).getByText("Save or discard changes before opening a different file.")).toBeTruthy();
+      fireEvent.click(screen.getByRole("tab", { name: "File editor" }));
+      expect((screen.getByLabelText("File contents") as HTMLTextAreaElement).value).toBe("edited\n");
+    });
+
     it("invokes the registered scanner command and displays its results", async () => {
       mocks.invoke.mockImplementation((command: string) => {
         if (command === "scan_config_files") return Promise.resolve({
@@ -59,7 +291,8 @@ describe("editor workflow", () => {
         });
         throw new Error(`Unexpected command: ${command}`);
       });
-      render(<App />);
+      renderApp();
+      fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
       fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
       await screen.findByRole("button", { name: /kitty\.conf/ });
       expect(screen.getByText(/links outside scan boundaries: 1/)).toBeTruthy();
@@ -69,9 +302,84 @@ describe("editor workflow", () => {
       });
     });
 
+    it("filters results by search and collapses groups", async () => {
+      mocks.invoke.mockImplementation((command: string) => {
+        if (command === "scan_config_files") return Promise.resolve({
+          files: [
+            { app: "kitty", name: "kitty.conf", path: "/h/.config/kitty/kitty.conf", format: "Plain text", support: "Advanced", location: "User" },
+            { app: "alacritty", name: "alacritty.toml", path: "/h/.config/alacritty/alacritty.toml", format: "TOML", support: "Advanced", location: "User" },
+          ],
+          warnings: { inaccessible: 0, outsideBoundary: 0, nonUtf8Paths: 0, invalidXdgPaths: 0 },
+          cancelled: false,
+          limited: false,
+          visited: 2,
+        });
+        throw new Error(`Unexpected command: ${command}`);
+      });
+      renderApp();
+      fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
+      fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
+      await screen.findByRole("button", { name: /kitty\.conf/ });
+      fireEvent.change(screen.getByLabelText("Search scan results"), { target: { value: "alacritty" } });
+      expect(screen.queryByRole("button", { name: /kitty\.conf/ })).toBeNull();
+      expect(screen.getByRole("button", { name: /alacritty\.toml/ })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /▾ alacritty \(1\)/ }));
+      expect(screen.queryByRole("button", { name: /alacritty\.toml/ })).toBeNull();
+    });
+
+    it("shows a tooltip describing a hovered scan result file", async () => {
+      mocks.invoke.mockImplementation((command: string) => {
+        if (command === "scan_config_files") return Promise.resolve({
+          files: [{ app: "kitty", name: "kitty.conf", path: "/home/user/.config/kitty/kitty.conf", format: "Plain text", support: "Advanced", location: "User" }],
+          warnings: { inaccessible: 0, outsideBoundary: 0, nonUtf8Paths: 0, invalidXdgPaths: 0 },
+          cancelled: false, limited: false, visited: 1,
+        });
+        throw new Error(`Unexpected command: ${command}`);
+      });
+      renderApp();
+      fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
+      fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
+      const button = await screen.findByRole("button", { name: /kitty\.conf/ });
+      fireEvent.mouseEnter(button.closest("li")!);
+      const tip = await screen.findByRole("tooltip");
+      expect(tip.textContent).toContain("GPU-accelerated terminal emulator");
+      expect(tip.textContent).toContain("App: kitty");
+      expect(tip.textContent).toContain("Per-user file");
+      fireEvent.mouseLeave(button.closest("li")!);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+
+    it("groups apps by provider and filters to fully supported formats", async () => {
+      const file = (app: string, name: string, support: string) =>
+        ({ app, name, path: `/h/.config/${app}/${name}`, format: "Plain text", support, location: "User" });
+      mocks.invoke.mockImplementation((command: string) => {
+        if (command === "scan_config_files") return Promise.resolve({
+          files: [
+            file("akonadi", "a.conf", "unvalidated text"),
+            file("akonadi_firstrun", "b.conf", "unvalidated text"),
+            file("kitty", "kitty.conf", "guided options"),
+          ],
+          warnings: { inaccessible: 0, outsideBoundary: 0, nonUtf8Paths: 0, invalidXdgPaths: 0 },
+          cancelled: false,
+          limited: false,
+          visited: 3,
+        });
+        throw new Error(`Unexpected command: ${command}`);
+      });
+      renderApp();
+      fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
+      fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
+      await screen.findByRole("button", { name: /kitty\.conf/ });
+      expect(screen.getByRole("button", { name: /akonadi \(2 apps, 2 files\)/ })).toBeTruthy();
+      fireEvent.click(screen.getByLabelText(/Only fully supported formats/));
+      expect(screen.queryByRole("button", { name: /a\.conf/ })).toBeNull();
+      expect(screen.getByRole("button", { name: /kitty\.conf/ })).toBeTruthy();
+    });
+
     it("explains an outdated backend when the scanner command is missing", async () => {
       mocks.invoke.mockRejectedValue("Command scan_config_files not found");
-      render(<App />);
+      renderApp();
+      fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
       fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
       expect(await screen.findByText(/backend may be out of date/)).toBeTruthy();
     });
@@ -84,7 +392,7 @@ describe("editor workflow", () => {
       if (command === "list_editor_backups") return Promise.resolve([]);
       throw new Error(`Unexpected command: ${command}`);
     });
-    render(<App />);
+    renderApp();
     fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/tmp/example" } });
     fireEvent.click(screen.getByRole("button", { name: "Load File" }));
     const source = await screen.findByLabelText("File contents");
@@ -101,7 +409,7 @@ describe("editor workflow", () => {
       if (command === "open_editor_file") return Promise.resolve({ path: "/tmp/example", target: "/tmp/example", content: "value", syntax: null });
       throw new Error(`Unexpected command: ${command}`);
     });
-    render(<App />);
+    renderApp();
     fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/tmp/example" } });
     fireEvent.click(screen.getByRole("button", { name: "Load File" }));
     fireEvent.change(await screen.findByLabelText("File contents"), { target: { value: "value\n" } });
@@ -117,7 +425,7 @@ describe("editor workflow", () => {
       if (command === "list_editor_backups") return Promise.resolve([]);
       throw new Error(`Unexpected command: ${command}`);
     });
-    render(<App />);
+    renderApp();
     fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/tmp/settings.json" } });
     fireEvent.click(screen.getByRole("button", { name: "Load File" }));
     fireEvent.change(await screen.findByLabelText("File contents"), { target: { value: "{" } });
@@ -134,7 +442,7 @@ describe("editor workflow", () => {
 
   it("prevents closing with unsaved edits when the user cancels", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    render(<App />);
+    renderApp();
     fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/tmp/example" } });
     fireEvent.click(screen.getByRole("button", { name: "Load File" }));
     fireEvent.change(await screen.findByLabelText("File contents"), { target: { value: "edited\n" } });
@@ -142,6 +450,7 @@ describe("editor workflow", () => {
     const handler = mocks.onClose.mock.calls[0][0] as (event: { preventDefault: () => void }) => void;
     handler({ preventDefault });
     expect(preventDefault).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("tab", { name: "Manual path" }));
     expect((screen.getByRole("button", { name: "Load File" }) as HTMLButtonElement).disabled).toBe(true);
     confirm.mockRestore();
   });
@@ -149,12 +458,12 @@ describe("editor workflow", () => {
   it("stages a session backup for review without writing it immediately", async () => {
     mocks.invoke.mockImplementation((command: string) => {
       if (command === "open_editor_file") return Promise.resolve({ path: "/tmp/example", target: "/tmp/example", content: "original\n", syntax: null });
-      if (command === "save_editor_file") return Promise.resolve({ backup: "/tmp/.dotfile-customizer-backup-1" });
-      if (command === "list_editor_backups") return Promise.resolve(["/tmp/.dotfile-customizer-backup-1"]);
+      if (command === "save_editor_file") return Promise.resolve({ backup: "/tmp/.dottinker-backup-1" });
+      if (command === "list_editor_backups") return Promise.resolve(["/tmp/.dottinker-backup-1"]);
       if (command === "read_editor_backup") return Promise.resolve("original\n");
       throw new Error(`Unexpected command: ${command}`);
     });
-    render(<App />);
+    renderApp();
     fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/tmp/example" } });
     fireEvent.click(screen.getByRole("button", { name: "Load File" }));
     fireEvent.change(await screen.findByLabelText("File contents"), { target: { value: "edited\n" } });
