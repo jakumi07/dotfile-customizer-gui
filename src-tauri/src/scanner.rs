@@ -264,8 +264,7 @@ impl<F: FnMut(usize, usize)> Scanner<'_, F> {
         }
     }
 
-    fn allowed_directory(&self, path: &Path) -> bool {
-        // Following a link to the home directory itself would scan all of it.
+    fn within_scan_boundary(&self, path: &Path) -> bool {
         if path == self.home || path == Path::new("/") {
             return false;
         }
@@ -293,6 +292,10 @@ impl<F: FnMut(usize, usize)> Scanner<'_, F> {
                 return;
             }
         };
+        if !self.within_scan_boundary(&canonical) {
+            self.warnings.outside_boundary += 1;
+            return;
+        }
         if self.files_seen.contains(&canonical) {
             return;
         }
@@ -367,7 +370,7 @@ impl<F: FnMut(usize, usize)> Scanner<'_, F> {
                     continue;
                 }
             };
-            if !self.allowed_directory(&canonical) {
+            if !self.within_scan_boundary(&canonical) {
                 self.warnings.outside_boundary += 1;
                 continue;
             }
@@ -907,7 +910,7 @@ mod tests {
     }
 
     #[test]
-    fn follows_allowed_links_deduplicates_cycles_and_reports_external_links() {
+    fn follows_allowed_links_and_rejects_external_links() {
         let fixture = Fixture::new();
         let config = fixture.home.join(".config/app");
         fixture.write(&config.join("config.conf"), b"key=value\n");
@@ -926,10 +929,10 @@ mod tests {
         symlink(config.join("config.conf"), config.join("alias.conf")).unwrap();
 
         let result = fixture.run(None, None);
-        assert_eq!(result.files.len(), 3);
-        assert_eq!(result.warnings.outside_boundary, 2);
+        assert_eq!(result.files.len(), 2);
+        assert_eq!(result.warnings.outside_boundary, 3);
         assert!(result.files.iter().any(|file| file.name == "settings.conf"));
-        assert!(result.files.iter().any(|file| file.name == "linked.conf"));
+        assert!(!result.files.iter().any(|file| file.name == "linked.conf"));
         assert!(!result.files.iter().any(|file| file.name == "hidden.conf"));
     }
 

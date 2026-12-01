@@ -52,7 +52,7 @@ describe("editor workflow", () => {
       mocks.invoke.mockImplementation((command: string) => {
         if (command === "scan_config_files") return Promise.resolve({
           files: [{ app: "kitty", name: "kitty.conf", path: "/home/user/.config/kitty/kitty.conf", format: "Plain text", support: "Advanced", location: "User" }],
-          warnings: { inaccessible: 0, outsideBoundary: 0, nonUtf8Paths: 0, invalidXdgPaths: 0 },
+          warnings: { inaccessible: 0, outsideBoundary: 1, nonUtf8Paths: 0, invalidXdgPaths: 0 },
           cancelled: false,
           limited: false,
           visited: 1,
@@ -62,6 +62,7 @@ describe("editor workflow", () => {
       render(<App />);
       fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
       await screen.findByRole("button", { name: /kitty\.conf/ });
+      expect(screen.getByText(/links outside scan boundaries: 1/)).toBeTruthy();
       expect(mocks.invoke).toHaveBeenCalledWith("scan_config_files", {
         scanId: expect.any(String),
         includeSystem: false,

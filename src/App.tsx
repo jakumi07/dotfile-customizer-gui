@@ -329,7 +329,7 @@ export default function App() {
             </p>
             {warningCount > 0 && (
               <p style={styles.scanNotice}>
-                Skipped or inaccessible entries: {scanResult.warnings.inaccessible}; directory links outside scan boundaries: {scanResult.warnings.outsideBoundary};
+                Skipped or inaccessible entries: {scanResult.warnings.inaccessible}; links outside scan boundaries: {scanResult.warnings.outsideBoundary};
                 non-UTF-8 paths: {scanResult.warnings.nonUtf8Paths}; invalid XDG paths: {scanResult.warnings.invalidXdgPaths}.
               </p>
             )}
