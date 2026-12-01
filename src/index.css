@@ -5,7 +5,7 @@
 
   color-scheme: dark;
   color: #f3f4f6;
-  background-color: #1a1b26;
+  background-color: #1b1d1f;
 
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -19,6 +19,28 @@ body {
   place-content: center;
   min-width: 320px;
   min-height: 100vh;
+}
+
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid #3daee9 !important;
+  outline-offset: 2px;
+}
+
+.guided {
+  border: 1px solid #4d5052;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.guided input, .guided select, .guided button {
+  max-width: 100%;
+  margin: 0.25rem 0;
+}
+
+.guided-matches {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 #root {
@@ -35,12 +57,12 @@ body {
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #1e1e2e;
+  background: #202326;
 }
 ::-webkit-scrollbar-thumb {
-  background: #313244;
+  background: #34383b;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #45475a;
+  background: #4a5054;
 }

@@ -8,18 +8,53 @@ Optimized with a **Breeze Dark** inspired style suited for Linux desktop environ
 
 ## 🚀 Key Features
 
-- **Bi-Format Parser (Rust Backend):**
-  - Parses standard `=` separated configuration entries (e.g. `key = value`).
-  - Automatically falls back to whitespace-separated format parsing (e.g. `key value` used in configurations like `kitty.conf`).
-- **High-Fidelity Preservation:**
-  - Reads and parses simple lines, preserving comments (`#`, `;`) and empty lines in-place.
-  - Retains leading indentation, middle spaces, and comment placement perfectly upon rewriting.
-- **Dynamic Configuration Form:**
-  - Automatically renders dynamic input fields with editable boxes for all recognized options.
-  - Displays comments and empty spacing inline to provide visual context during configuration.
-- **Permission & Safety Guardrails:**
-  - Ensures the path provided is an absolute file path.
-  - Gracefully detects permission failures (e.g., trying to read `/etc/shadow` or write to `/etc/hosts` requiring `root/sudo` privileges) and surfaces helpful, descriptive error messages to the UI.
+- **Guided terminal settings:** Search and add or update a small, curated set of Kitty, Konsole profile and Alacritty TOML options without writing their syntax. Values are checked before staging. Application versions and effective values are not automatically detected.
+- **Advanced text editing:** Open UTF-8 files up to 2 MiB, including INI, TOML, JSON, JSONC, YAML and shell files. JSON and TOML syntax checks are enabled by default and can be explicitly disabled; other raw text is not syntax-validated. Files with mixed line endings are read-only to prevent accidental normalization.
+- **Review and recovery:** Preview changed lines, detect common external changes, and create private backups by default before saving. Backups can be disabled, staged for restoration, or removed during the editing session.
+- **Linux Configuration Discovery:**
+  - Scans common user and system configuration locations on demand and groups likely files by inferred application name.
+  - Shows progress, supports cancellation, and reports skipped locations and incomplete scans.
+  - Opens a selected result in the editor without requiring the path to be remembered.
+- **Permission & Safety Guardrails:** No privilege escalation or execution of configuration files. Saves require the existing user's permissions and may be refused if safe replacement cannot be established.
+
+---
+
+## 🔎 Finding configuration files
+
+Click **Scan for files** and select a result to open it. Scanning is local, read-only and unprivileged; it does not search the whole disk. By default it covers your own files; tick **Also include system files** to add `/etc`. The scan includes:
+
+- Direct hidden files in the home directory, `~/.config`, and `XDG_CONFIG_HOME` when set.
+- Konsole profiles in `$XDG_DATA_HOME/konsole` (or `~/.local/share/konsole` by default).
+- Flatpak `~/.var/app/*/config` and Snap `~/snap/*/{current,common}/.config`.
+- With system files enabled: `XDG_CONFIG_DIRS` (or `/etc/xdg` by default) and `/etc`.
+
+Cache, log, history, browser/Electron storage and workspace-state directories are skipped, since they hold app data rather than settings.
+
+If scanning reports `Command scan_config_files not found`, the frontend may be talking to an older or incompatible backend. Close the app and restart it with `npm run tauri dev` to rebuild both parts. An installed desktop shortcut runs its installed binary, not the development build; rebuild and reinstall the package if you use that shortcut.
+
+The scanner follows directory symlinks within the home directory, `/etc`, or explicitly configured XDG roots, but does not follow links to the home directory itself or outside those boundaries. Symlinked files can point elsewhere. It avoids directory cycles and duplicate files. Invalid XDG paths, inaccessible entries, non-UTF-8 paths, and skipped directory links are reported; cancellation returns partial results. Scan duration depends on the size and responsiveness of these locations.
+
+Results are **candidates**, not a complete list or a guarantee of safe editing. App names, format and support labels are inferred from paths, not verified against installed applications or file content; location labels describe the resolved target relative to home and `/etc`. The scanner samples up to 8 KiB per candidate, skips files over 2 MiB, and stops after 100,000 visited entries or a limit on app roots. It looks for setting-like lines as well as known terminal files and JSON, JSONC, YAML and TOML files. It excludes obvious binary files, documentation, backups, key files and some credential-like names, but cannot reliably identify all secrets. It can miss valid files or include files the editor does not understand. Configurations can contain sensitive data, and system files may require additional permissions to save. Paths not discovered can still be entered manually.
+
+Save or discard unsaved changes before opening another file. Changing the path field does not change the destination of a save: saves always target the successfully loaded file.
+
+---
+
+## Editing and safety
+
+The guided catalog covers a limited set of options for Kitty, Konsole `.profile` files (not `konsolerc`), and Alacritty TOML configuration (0.13 or later). Choose the correct format; detection from a path is only a hint. Examples are not necessarily application defaults, and an installed application may support different options. Kitty includes and continued lines, duplicate settings, KConfig modifiers and ambiguous sections require advanced editing. Konsole profile inheritance and Alacritty imports are not resolved. A local setting may not be the effective value. See the [Kitty reference](https://sw.kovidgoyal.net/kitty/conf/), [Konsole profile properties](https://github.com/KDE/konsole/blob/master/src/profile/Profile.cpp), and [Alacritty reference](https://alacritty.org/config-alacritty.html).
+
+The catalog's example Kitty directives were checked with the Kitty 0.47.1 parser. Konsole 26.08.3 recognized the listed profile properties and started offscreen with a disposable profile. These checks do not establish compatibility with every version or verify effective appearance; Alacritty was not available for a native runtime check.
+
+The advanced editor checks JSON and TOML syntax by default, but does not check application-specific semantics; JSONC, YAML, shell, INI and other formats are unvalidated. Syntax checks can be explicitly turned off for advanced editing. The application does not evaluate scripts, includes, or configuration commands. Review the before/after preview before saving; even valid settings can affect the machine or be rejected by an application. Some applications automatically reload modified files.
+
+On save, the application checks the loaded file's contents, identity and resolved path for changes, stages a replacement in the same directory, and attempts to preserve owner, group, permissions and extended attributes (including ACLs and security labels). It refuses multiple hard links, unsupported filesystem flags, unsafe shared directories, and cases where required metadata or the replacement cannot be preserved. Symlinks are retained and their resolved target is shown. `/proc/self/fd` must be available. Read access can update filesystem access times. Atomic replacement changes the inode and can affect programs that keep the old file open or watch it.
+
+The revision check is not an atomic compare-and-swap: another process with permission to modify the file can still race the final replacement. Avoid simultaneous edits, especially in shared or untrusted directories. If a conflict is reported, copy any staged text elsewhere before discarding it and reloading the file. Failures after replacement are reported separately because the file may already have changed.
+
+Backups are enabled by default and stored as `.dotfile-customizer-backup-*` files alongside the resolved target, with owner-only permissions no broader than the original. They contain potentially sensitive configuration data and are not deleted automatically. The application lists backups made in the current editing session; **Restore** stages their contents for review and **Remove** deletes them after confirmation. Backups from earlier sessions remain on disk: to restore one, open it, copy its contents, then open the target and paste and review them. File deletion does not guarantee secure erasure. Disabling backups removes this recovery option.
+
+System paths are not elevated: permission or metadata errors are reported rather than invoking sudo. Privileged editing is not implemented.
 
 ---
 
@@ -33,6 +68,7 @@ dotfile-customizer/
 ├── index.html                 # Entry HTML template
 ├── src/                       # Frontend application
 │   ├── App.tsx                # Main React App interface
+│   ├── GuidedPanel.tsx        # Curated terminal options
 │   ├── main.tsx               # App initializer
 │   └── index.css              # Custom Breeze Dark global styles
 └── src-tauri/                 # Backend Tauri core (Rust)
@@ -41,7 +77,11 @@ dotfile-customizer/
     ├── tauri.conf.json        # Tauri window and capability settings
     ├── capabilities/          # Standard security permission profiles
     └── src/
-        ├── lib.rs             # File system I/O, config parsers, & IPC commands
+        ├── lib.rs             # IPC commands
+        ├── file_session.rs    # Safe file sessions and backups
+        ├── guided.rs          # Guided terminal configuration edits
+        ├── document.rs        # Lossless source edits
+        ├── scanner.rs         # Configuration discovery
         └── main.rs            # Entry point of the Tauri app
 ```
 
@@ -64,7 +104,7 @@ sudo apt install -y build-essential curl wget libssl-dev libgtk-3-dev libwebkit2
 ```
 
 ### Rust & Node.js
-Ensure you have Node.js (v18+) and Rust (stable) installed.
+Ensure you have Node.js 22.12+ (22.x), 24.x, or 26+ and Rust (stable) installed.
 - [Install Rust via rustup](https://rustup.rs/)
 - [Install Node.js](https://nodejs.org/)
 
@@ -79,48 +119,22 @@ Follow these simple commands to run the application in development or build mode
 npm install
 ```
 
-### 2. Generate Placeholder Build Assets
-Tauri builds require standard icons to compile successfully. Generate dummy PNG and system icons using python:
+### 2. Run tests
+To verify editor workflows and backend behavior:
 ```bash
-python3 -c "
-import zlib, struct, os
-def make_png(width, height):
-    png = b'\x89PNG\r\n\x1a\n'
-    ihdr = struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0)
-    png += struct.pack('>I', 13) + b'IHDR' + ihdr + struct.pack('>I', zlib.crc32(b'IHDR' + ihdr))
-    raw_row = b'\x00' + b'\xff\x00\x00\xff' * width
-    raw_data = raw_row * height
-    compressed = zlib.compress(raw_data)
-    png += struct.pack('>I', len(compressed)) + b'IDAT' + compressed + struct.pack('>I', zlib.crc32(b'IDAT' + compressed))
-    png += struct.pack('>I', 0) + b'IEND' + struct.pack('>I', zlib.crc32(b'IEND'))
-    return png
-
-os.makedirs('src-tauri/icons', exist_ok=True)
-with open('src-tauri/icons/icon.png', 'wb') as f:
-    f.write(make_png(512, 512))
-"
-cp src-tauri/icons/icon.png src-tauri/icons/32x32.png
-cp src-tauri/icons/icon.png src-tauri/icons/128x128.png
-cp src-tauri/icons/icon.png src-tauri/icons/128x128@2x.png
-touch src-tauri/icons/icon.ico
-touch src-tauri/icons/icon.icns
-```
-
-### 3. Run Backend Cargo Tests
-To verify parsing, formatting, and file reconstruction logic works correctly:
-```bash
+npm test
 cd src-tauri
 cargo test
 cd ..
 ```
 
-### 4. Run in Development Mode
+### 3. Run in Development Mode
 Launch the live hot-reloading desktop development interface:
 ```bash
 npm run tauri dev
 ```
 
-### 5. Build and Package for Production
+### 4. Build and Package for Production
 To package the application as a standalone, optimized native desktop application (AppImage, RPM, DEB depending on your system):
 ```bash
 npm run tauri build
@@ -172,8 +186,6 @@ Once installed, you can simply press your `Super` (Windows) key, type **Dotfile 
 
 ---
 
-## 🔒 Error and Permission Demo
+## 🔒 Permission errors
 
-You can easily verify the error-handling capabilities of the app:
-- **Permission Denied (Read):** Attempt to load a secure file like `/etc/shadow`. The application safely errors out with a descriptive warning banner.
-- **Permission Denied (Write):** Load a file like `/etc/hosts` or `/etc/environment` (which are world-readable but root-writable). Make modifications and press **Save Configuration**. The app displays an access warning detailing the lack of root/sudo permissions.
+Permission failures are displayed without requesting elevation. Test permission handling using disposable files rather than sensitive or live system files, and avoid running the application as root.

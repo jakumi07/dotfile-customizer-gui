@@ -3,18 +3,14 @@
   "identifier": "default",
   "description": "default capability",
   "platforms": [
-    "windows",
-    "macOS",
     "linux"
   ],
   "windows": [
     "main"
   ],
   "permissions": [
-    "core:default",
-    "core:path:default",
-    "core:event:default",
-    "core:window:default",
-    "core:app:default"
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-destroy"
   ]
 }

@@ -1,7 +1,120 @@
-use std::fs;
-use std::io;
-use std::path::Path;
+#[cfg(test)]
+use std::{fs, io, path::Path};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{Emitter, State};
 
+mod scanner;
+pub mod document;
+mod file_session;
+mod guided;
+
+#[derive(Default)]
+struct ScanState(Mutex<Option<(String, Arc<AtomicBool>)>>);
+
+#[derive(Default)]
+struct EditorState(Mutex<Option<file_session::FileSession>>);
+
+#[tauri::command]
+fn open_editor_file(state: State<'_, EditorState>, path: String) -> Result<file_session::OpenedFile, String> {
+    let (session, opened) = file_session::FileSession::open(path)?;
+    *state.0.lock().map_err(|e| format!("Editor state error: {e}"))? = Some(session);
+    Ok(opened)
+}
+
+#[tauri::command]
+fn save_editor_file(state: State<'_, EditorState>, content: String, backup: bool, validate: bool) -> Result<file_session::SaveResult, String> {
+    let mut state = state.0.lock().map_err(|e| format!("Editor state error: {e}"))?;
+    state.as_mut().ok_or("No file is open.")?.save(&content, backup, validate)
+}
+
+#[tauri::command]
+fn validate_editor_content(state: State<'_, EditorState>, content: String) -> Result<(), String> {
+    let state = state.0.lock().map_err(|e| format!("Editor state error: {e}"))?;
+    state.as_ref().ok_or("No file is open.")?.validate(&content)
+}
+
+#[tauri::command]
+fn set_guided_option(kind: String, key: String, value: String, content: String) -> Result<String, String> {
+    guided::set_option(&kind, &key, &value, &content)
+}
+
+#[tauri::command]
+fn list_editor_backups(state: State<'_, EditorState>) -> Result<Vec<String>, String> {
+    let state = state.0.lock().map_err(|e| format!("Editor state error: {e}"))?;
+    Ok(state.as_ref().ok_or("No file is open.")?.backups())
+}
+
+#[tauri::command]
+fn read_editor_backup(state: State<'_, EditorState>, path: String) -> Result<String, String> {
+    let state = state.0.lock().map_err(|e| format!("Editor state error: {e}"))?;
+    state.as_ref().ok_or("No file is open.")?.read_backup(&path)
+}
+
+#[tauri::command]
+fn delete_editor_backup(state: State<'_, EditorState>, path: String) -> Result<(), String> {
+    let mut state = state.0.lock().map_err(|e| format!("Editor state error: {e}"))?;
+    state.as_mut().ok_or("No file is open.")?.delete_backup(&path)
+}
+
+#[tauri::command]
+async fn scan_config_files(
+    app: tauri::AppHandle,
+    state: State<'_, ScanState>,
+    scan_id: String,
+    include_system: bool,
+) -> Result<scanner::ScanResult, String> {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = state
+            .0
+            .lock()
+            .map_err(|error| format!("Scanner state error: {error}"))?;
+        if active.is_some() {
+            return Err("A scan is already running.".to_string());
+        }
+        *active = Some((scan_id.clone(), cancelled.clone()));
+    }
+
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let emit_progress = |visited, found| {
+            if let Err(error) = app.emit(
+                "scan-progress",
+                scanner::ScanProgress {
+                    scan_id: scan_id.clone(),
+                    visited,
+                    found,
+                },
+            ) {
+                eprintln!("Failed to send scan progress: {error}");
+            }
+        };
+        emit_progress(0, 0);
+        scanner::scan_system(include_system, &cancelled, emit_progress)
+    })
+    .await;
+    *state
+        .0
+        .lock()
+        .map_err(|error| format!("Scanner state error: {error}"))? = None;
+    result.map_err(|error| format!("Scanner task failed: {error}"))?
+}
+
+#[tauri::command]
+fn cancel_config_scan(state: State<'_, ScanState>, scan_id: String) -> Result<(), String> {
+    let active = state
+        .0
+        .lock()
+        .map_err(|error| format!("Scanner state error: {error}"))?;
+    if let Some((id, cancelled)) = active.as_ref() {
+        if *id == scan_id {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type")]
 pub enum ConfigLine {
@@ -17,7 +130,7 @@ pub enum ConfigLine {
     },
 }
 
-#[tauri::command]
+#[cfg(test)]
 fn read_config_file(path_str: String) -> Result<Vec<ConfigLine>, String> {
     let path = Path::new(&path_str);
     if !path.is_absolute() {
@@ -143,7 +256,7 @@ fn read_config_file(path_str: String) -> Result<Vec<ConfigLine>, String> {
     }
 }
 
-#[tauri::command]
+#[cfg(test)]
 fn save_config_file(path_str: String, lines: Vec<ConfigLine>) -> Result<(), String> {
     let path = Path::new(&path_str);
     if !path.is_absolute() {
@@ -190,7 +303,9 @@ fn save_config_file(path_str: String, lines: Vec<ConfigLine>) -> Result<(), Stri
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![read_config_file, save_config_file])
+        .manage(ScanState::default())
+        .manage(EditorState::default())
+        .invoke_handler(tauri::generate_handler![open_editor_file, save_editor_file, validate_editor_content, set_guided_option, list_editor_backups, read_editor_backup, delete_editor_backup, scan_config_files, cancel_config_scan])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -201,8 +316,8 @@ mod tests {
 
     #[test]
     fn test_parsing_and_saving() {
-        let temp_dir = std::env::temp_dir();
-        let test_file = temp_dir.join("test_config.conf");
+        let temp_dir = tempfile::tempdir().unwrap();
+        let test_file = temp_dir.path().join("test_config.conf");
         let path_str = test_file.to_string_lossy().to_string();
 
         let original_content = "\
@@ -277,8 +392,8 @@ max_connections  =  1000  ; Max connections
 
     #[test]
     fn test_parsing_whitespace_separated() {
-        let temp_dir = std::env::temp_dir();
-        let test_file = temp_dir.join("test_kitty_config.conf");
+        let temp_dir = tempfile::tempdir().unwrap();
+        let test_file = temp_dir.path().join("test_kitty_config.conf");
         let path_str = test_file.to_string_lossy().to_string();
 
         let original_content = "\
