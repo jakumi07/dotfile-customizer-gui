@@ -1,21 +1,81 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import GuidedPanel from "./GuidedPanel";
 
-type ConfigLine =
-  | { type: "Comment"; text: string }
-  | { type: "Empty" }
-  | { type: "KeyValue"; key: string; value: string; prefix: string; suffix: string };
+type OpenedFile = { path: string; target: string; content: string; syntax: "JSON" | "TOML" | null };
+
+type ScanProgress = { scanId: string; visited: number; found: number };
+type ScanResult = {
+  files: { app: string; name: string; path: string; format: string; support: string; location: string }[];
+  warnings: { inaccessible: number; outsideBoundary: number; nonUtf8Paths: number; invalidXdgPaths: number };
+  cancelled: boolean;
+  limited: boolean;
+  visited: number;
+};
+
+function changedLines(before: string, after: string) {
+  const oldLines = before.split("\n");
+  const newLines = after.split("\n");
+  let start = 0;
+  while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) start++;
+  let oldEnd = oldLines.length;
+  let newEnd = newLines.length;
+  while (oldEnd > start && newEnd > start && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  return { line: start + 1, before: oldLines.slice(start, oldEnd).join("\n"), after: newLines.slice(start, newEnd).join("\n") };
+}
 
 export default function App() {
   const [filePath, setFilePath] = useState("");
-  const [lines, setLines] = useState<ConfigLine[]>([]);
+  const [loadedPath, setLoadedPath] = useState<string | null>(null);
+  const [targetPath, setTargetPath] = useState<string | null>(null);
+  const [content, setContent] = useState("");
+  const [savedContent, setSavedContent] = useState("");
+  const [backup, setBackup] = useState(true);
+  const [syntax, setSyntax] = useState<OpenedFile["syntax"]>(null);
+  const [validate, setValidate] = useState(true);
+  const [backups, setBackups] = useState<string[]>([]);
+  const [reviewing, setReviewing] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const hasUnsavedChanges = content !== savedContent;
+  const [scanRunning, setScanRunning] = useState(false);
+  const [includeSystem, setIncludeSystem] = useState(false);
+  const [scanStarted, setScanStarted] = useState(false);
+  const [scanCancelling, setScanCancelling] = useState(false);
+  const [scanProgress, setScanProgress] = useState({ visited: 0, found: 0 });
+  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const activeScan = useRef<string | null>(null);
+  const scanCounter = useRef(0);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = hasUnsavedChanges;
 
-  const handleLoad = async () => {
-    if (!filePath.trim()) {
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    Promise.resolve().then(() => getCurrentWindow().onCloseRequested((event) => {
+      if (dirtyRef.current && !window.confirm("Discard unsaved changes and close?")) {
+        event.preventDefault();
+      }
+    })).then((cleanup) => {
+      if (active) unlisten = cleanup;
+      else cleanup();
+    }).catch((err) => setError(`Could not enable close confirmation: ${String(err)}`));
+    return () => { active = false; unlisten?.(); };
+  }, []);
+
+  const handleLoad = async (path: string) => {
+    if (hasUnsavedChanges) {
+      setError("Save or discard your changes before opening another file.");
+      return;
+    }
+    if (!path.trim()) {
       setError("Please enter a valid absolute file path.");
       return;
     }
@@ -23,14 +83,20 @@ export default function App() {
     setIsLoading(true);
     setError(null);
     setSuccessMessage(null);
-    setLines([]);
 
     try {
-      const parsedLines = await invoke<ConfigLine[]>("read_config_file", {
-        pathStr: filePath,
+      const opened = await invoke<OpenedFile>("open_editor_file", {
+        path,
       });
-      setLines(parsedLines);
-      setHasUnsavedChanges(false);
+      setContent(opened.content);
+      setSavedContent(opened.content);
+      setLoadedPath(opened.path);
+      setTargetPath(opened.target);
+      setSyntax(opened.syntax ?? null);
+      setValidate(true);
+      setFilePath(opened.path);
+      setReviewing(false);
+      setBackups([]);
     } catch (err) {
       console.error("Load Error:", err);
       setError(String(err));
@@ -39,20 +105,64 @@ export default function App() {
     }
   };
 
-  const handleValueChange = (index: number, newValue: string) => {
-    setLines((prevLines) => {
-      const updated = [...prevLines];
-      const current = updated[index];
-      if (current && current.type === "KeyValue") {
-        updated[index] = { ...current, value: newValue };
+  const handleScan = async () => {
+    const scanId = `${Date.now()}-${++scanCounter.current}`;
+    activeScan.current = scanId;
+    setScanRunning(true);
+    setScanStarted(false);
+    setScanCancelling(false);
+    setScanProgress({ visited: 0, found: 0 });
+    setScanResult(null);
+    setScanError(null);
+    let unlisten: (() => void) | undefined;
+    try {
+      unlisten = await listen<ScanProgress>("scan-progress", ({ payload }) => {
+        if (activeScan.current === payload.scanId) {
+          setScanStarted(true);
+          setScanProgress({ visited: payload.visited, found: payload.found });
+        }
+      });
+      const result = await invoke<ScanResult>("scan_config_files", { scanId, includeSystem });
+      if (activeScan.current === scanId) setScanResult(result);
+    } catch (err) {
+      console.error("Scan Error:", err);
+      if (activeScan.current === scanId) {
+        const message = String(err);
+        setScanError(
+          message.includes("Command scan_config_files not found")
+            ? `${message}\nThe app's backend may be out of date or incompatible. Close the app and start a freshly rebuilt version.`
+            : message,
+        );
       }
-      return updated;
-    });
-    setHasUnsavedChanges(true);
+    } finally {
+      try {
+        await unlisten?.();
+      } catch (err) {
+        console.error("Scan listener cleanup error:", err);
+        setScanError((previous) => `${previous ? `${previous}\n` : ""}Could not remove scan listener: ${String(err)}`);
+      }
+      if (activeScan.current === scanId) {
+        activeScan.current = null;
+        setScanRunning(false);
+      }
+    }
+  };
+
+  const handleCancelScan = async () => {
+    const scanId = activeScan.current;
+    if (!scanId) return;
+    setScanCancelling(true);
+    try {
+      await invoke("cancel_config_scan", { scanId });
+    } catch (err) {
+      console.error("Cancel Scan Error:", err);
+      setScanError(`Could not cancel scan: ${String(err)}`);
+      setScanCancelling(false);
+    }
   };
 
   const handleSave = async () => {
-    if (!filePath.trim()) {
+    if (!loadedPath) {
       setError("Please load a file first.");
       return;
     }
@@ -62,21 +172,81 @@ export default function App() {
     setSuccessMessage(null);
 
     try {
-      await invoke("save_config_file", {
-        pathStr: filePath,
-        lines: lines,
-      });
-      setSuccessMessage("Configuration saved successfully!");
-      setHasUnsavedChanges(false);
+      const result = await invoke<{ backup: string | null }>("save_editor_file", { content, backup, validate: syntax !== null && validate });
+      setSuccessMessage(result.backup ? `Saved. Backup: ${result.backup}` : "Configuration saved without a backup.");
+      setSavedContent(content);
+      setReviewing(false);
     } catch (err) {
       console.error("Save Error:", err);
+      setError(String(err));
+    } finally {
+      try {
+        setBackups(await invoke<string[]>("list_editor_backups"));
+      } catch (err) {
+        setError((previous) => `${previous ? `${previous}\n` : ""}Could not list session backups: ${String(err)}`);
+      }
+      setIsLoading(false);
+    }
+  };
+
+  const handleReview = async () => {
+    setError(null);
+    if (syntax && validate) {
+      setIsLoading(true);
+      try {
+        await invoke("validate_editor_content", { content });
+      } catch (err) {
+        setError(String(err));
+        return;
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    setReviewing(true);
+  };
+
+  const handleBackup = async (path: string, action: "restore" | "delete") => {
+    if (action === "delete" && !window.confirm(`Permanently remove this backup?\n${path}`)) return;
+    if (action === "restore" && hasUnsavedChanges && !window.confirm("Replace your staged changes with this backup?")) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      if (action === "restore") {
+        setContent(await invoke<string>("read_editor_backup", { path }));
+        setReviewing(false);
+        setSuccessMessage("Backup loaded as staged changes. Review and save to restore it.");
+      } else {
+        await invoke("delete_editor_backup", { path });
+        setBackups(await invoke<string[]>("list_editor_backups"));
+        setSuccessMessage("Backup removed.");
+      }
+    } catch (err) {
       setError(String(err));
     } finally {
       setIsLoading(false);
     }
   };
 
-  const keyValuesCount = lines.filter((l) => l.type === "KeyValue").length;
+  const handleDiscard = () => {
+    setContent(savedContent);
+    setReviewing(false);
+    if (loadedPath) setFilePath(loadedPath);
+    setError(null);
+    setSuccessMessage(null);
+  };
+
+  const newlineStyle = content.includes("\r\n") || (!content.includes("\n") && savedContent.includes("\r\n")) ? "\r\n" : "\n";
+  const mixedNewlines = /\r(?!\n)/.test(content) ||
+    (content.includes("\r\n") && /(^|[^\r])\n/.test(content));
+  const groups = new Map<string, ScanResult["files"]>();
+  for (const file of scanResult?.files ?? []) {
+    const group = groups.get(file.app) ?? [];
+    group.push(file);
+    groups.set(file.app, group);
+  }
+  const warningCount = scanResult
+    ? Object.values(scanResult.warnings).reduce((sum, count) => sum + count, 0)
+    : 0;
 
   return (
     <div style={styles.container}>
@@ -87,7 +257,7 @@ export default function App() {
           <h1 style={styles.title}>Dotfile Customizer <span style={styles.badge}>MVP</span></h1>
         </div>
         <p style={styles.subtitle}>
-          Optimized for Linux (Fedora KDE Plasma Breeze style) config editing.
+          Find and edit configuration files on any Linux desktop.
         </p>
       </header>
 
@@ -108,50 +278,113 @@ export default function App() {
               disabled={isLoading}
             />
             <button
-              onClick={handleLoad}
+              onClick={() => handleLoad(filePath)}
               style={{
                 ...styles.button,
-                ...(isLoading ? styles.buttonDisabled : styles.buttonPrimary),
+                ...(isLoading || hasUnsavedChanges ? styles.buttonDisabled : styles.buttonPrimary),
               }}
-              disabled={isLoading}
+              disabled={isLoading || hasUnsavedChanges}
             >
               {isLoading ? "Loading..." : "Load File"}
             </button>
           </div>
           <small style={styles.hint}>
-            Try system files (e.g., <code>/etc/environment</code> or <code>/etc/hosts</code>) to test permission denial handling, or local files in your home directory.
+            Enter a path or scan for configuration candidates below.
           </small>
         </div>
       </section>
 
+      <section style={styles.section} aria-labelledby="scan-title">
+        <div style={styles.scanHeader}>
+          <h2 id="scan-title" style={styles.sectionTitle}>Find configuration files</h2>
+          {scanRunning ? (
+            <button onClick={handleCancelScan} disabled={!scanStarted || scanCancelling}
+              style={{ ...styles.button, ...(!scanStarted || scanCancelling ? styles.buttonDisabled : styles.buttonPrimary) }}>
+              {scanCancelling ? "Cancelling..." : "Cancel scan"}
+            </button>
+          ) : (
+            <button onClick={handleScan} style={{ ...styles.button, ...styles.buttonPrimary }}>
+              Scan for files
+            </button>
+          )}
+        </div>
+        <label style={styles.scanNotice}>
+          <input type="checkbox" checked={includeSystem} disabled={scanRunning}
+            onChange={(e) => setIncludeSystem(e.target.checked)} />
+          {" "}Also include system files (/etc, usually need administrator rights to save)
+        </label>
+        <p style={styles.scanNotice}>
+          Searches your home directory and standard user configuration locations
+          (including Flatpak and Snap apps). Results may contain sensitive
+          information. App names and editor compatibility
+          are estimates; review files carefully before editing. Some files may not be found.
+        </p>
+        {scanRunning && <p role="status">Scanning: {scanProgress.visited} entries checked, {scanProgress.found} candidates found.</p>}
+        {scanError && <p role="alert" style={styles.scanError}>{scanError}</p>}
+        {scanResult && (
+          <>
+            <p role="status">
+              {scanResult.cancelled ? "Scan cancelled; results are incomplete." : scanResult.limited ? "Scan reached its safety limit; results are incomplete." : warningCount ? "Scan finished with incomplete results." : "Scan finished."}
+              {" "}{scanResult.files.length} candidates found in {scanResult.visited} entries.
+            </p>
+            {warningCount > 0 && (
+              <p style={styles.scanNotice}>
+                Skipped or inaccessible entries: {scanResult.warnings.inaccessible}; directory links outside scan boundaries: {scanResult.warnings.outsideBoundary};
+                non-UTF-8 paths: {scanResult.warnings.nonUtf8Paths}; invalid XDG paths: {scanResult.warnings.invalidXdgPaths}.
+              </p>
+            )}
+            {hasUnsavedChanges && <p style={styles.unsavedWarning}>Save or discard changes before opening a different file.</p>}
+            {scanResult.files.length === 0 ? (
+              <p>No configuration candidates found. You can still enter a path manually.</p>
+            ) : (
+              <div style={styles.resultList}>
+                {[...groups].map(([app, files]) => (
+                  <div key={app} style={styles.resultGroup}>
+                    <h3 style={styles.resultTitle}>{app}</h3>
+                    <ul style={styles.resultItems}>
+                      {files.map((file) => (
+                        <li key={file.path}>
+                          <button
+                            onClick={() => handleLoad(file.path)}
+                            disabled={isLoading || hasUnsavedChanges}
+                            style={{ ...styles.resultButton, ...(isLoading || hasUnsavedChanges ? styles.buttonDisabled : {}) }}
+                          >
+                            <strong>{file.name}</strong> <span style={styles.resultPath}>— {file.format}; {file.support}; {file.location} ({file.path})</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
       {/* Status Messages */}
       {error && (
-        <div style={styles.errorAlert}>
+        <div role="alert" style={styles.errorAlert}>
           <div style={styles.alertHeader}>
-            <strong>⚠️ Access Error Occurred</strong>
+            <strong>⚠️ Action could not be completed</strong>
           </div>
           <div style={styles.alertBody}>{error}</div>
         </div>
       )}
 
       {successMessage && (
-        <div style={styles.successAlert}>
+        <div role="status" style={styles.successAlert}>
           <strong>✓ Success:</strong> {successMessage}
         </div>
       )}
 
-      {/* Dynamic Form Area */}
       <section style={styles.section}>
         <div style={styles.formHeader}>
-          <h2 style={styles.sectionTitle}>Configuration Values</h2>
-          {lines.length > 0 && (
-            <span style={styles.statsBadge}>
-              {keyValuesCount} keys found ({lines.length} total lines)
-            </span>
-          )}
+          <h2 style={styles.sectionTitle}>Advanced text editor</h2>
         </div>
-
-        {lines.length === 0 ? (
+        {loadedPath && <p style={styles.loadedPath}>Loaded: {loadedPath}</p>}
+        {targetPath && loadedPath !== targetPath && <p style={styles.loadedPath}>Resolved target: {targetPath}</p>}
+        {!loadedPath ? (
           <div style={styles.emptyState}>
             <p>No configuration loaded yet.</p>
             <p style={{ fontSize: "0.9rem", color: "#7f8c8d" }}>
@@ -159,60 +392,73 @@ export default function App() {
             </p>
           </div>
         ) : (
-          <div style={styles.formContainer}>
-            {lines.map((line, idx) => {
-              if (line.type === "Comment") {
-                return (
-                  <div key={idx} style={styles.commentLine}>
-                    {line.text}
-                  </div>
-                );
-              }
-              if (line.type === "Empty") {
-                return <div key={idx} style={styles.emptyLine} />;
-              }
-              if (line.type === "KeyValue") {
-                return (
-                  <div key={idx} style={styles.kvRow}>
-                    <div style={styles.kvLabelContainer}>
-                      <span style={styles.kvLabel}>{line.key}</span>
-                    </div>
-                    <div style={styles.kvValueContainer}>
-                      <input
-                        type="text"
-                        value={line.value}
-                        onChange={(e) => handleValueChange(idx, e.target.value)}
-                        style={styles.kvInput}
-                      />
-                    </div>
-                  </div>
-                );
-              }
-              return null;
-            })}
-          </div>
+          <>
+            <GuidedPanel key={loadedPath} path={loadedPath} content={content} disabled={isLoading || mixedNewlines}
+              onChange={(updated) => { setContent(updated); setReviewing(false); setError(null); }}
+              onError={setError} onBusyChange={setIsLoading} />
+            <p style={styles.scanNotice}>Editing shell or system configuration can affect your machine. Syntax checks do not verify application settings or guarantee safety.</p>
+            {syntax ? <label><input type="checkbox" checked={validate} disabled={isLoading}
+              onChange={(e) => { setValidate(e.target.checked); setReviewing(false); }} /> Validate {syntax} syntax before saving</label>
+              : <p style={styles.scanNotice}>No syntax validation is available for this file; advanced editing is unvalidated.</p>}
+            {mixedNewlines && <p role="alert">This file has mixed or unsupported line endings and is read-only to avoid altering them.</p>}
+            <label htmlFor="source">File contents</label>
+            <textarea id="source" value={content.replace(/\r\n/g, "\n")}
+              onChange={(e) => { setContent(e.target.value.replace(/\n/g, newlineStyle)); setReviewing(false); }}
+              readOnly={mixedNewlines} disabled={isLoading}
+              style={{ ...styles.kvInput, minHeight: "24rem", resize: "vertical", display: "block", marginTop: "0.5rem" }} />
+          </>
         )}
       </section>
 
-      {/* Save Button Footer */}
-      {lines.length > 0 && (
+      {loadedPath && (
         <footer style={styles.footer}>
           {hasUnsavedChanges && (
-            <span style={styles.unsavedWarning}>⚠️ You have unsaved changes</span>
+            <>
+              <span style={styles.unsavedWarning}>⚠️ You have unsaved changes</span>
+              <button onClick={handleDiscard} disabled={isLoading}
+                style={{ ...styles.button, ...(isLoading ? styles.buttonDisabled : styles.buttonSecondary) }}>
+                Discard changes
+              </button>
+            </>
           )}
+          {backups.length > 0 && <section style={styles.section}>
+            <h2 style={styles.sectionTitle}>Backups from this session</h2>
+            <p>Restore stages the backup for review; it does not immediately write the file. Backups from earlier sessions remain on disk and can be opened manually.</p>
+            <ul>{backups.map((path) => <li key={path} style={{ overflowWrap: "anywhere", marginBottom: "0.75rem" }}>
+              {path}{" "}<button disabled={isLoading} onClick={() => handleBackup(path, "restore")}>Restore</button>{" "}
+              <button disabled={isLoading} onClick={() => handleBackup(path, "delete")}>Remove</button>
+            </li>)}</ul>
+          </section>}
           <button
-            onClick={handleSave}
+            onClick={handleReview}
             style={{
               ...styles.button,
               ...styles.buttonSave,
-              ...(isLoading ? styles.buttonDisabled : {}),
+              ...(isLoading || !hasUnsavedChanges ? styles.buttonDisabled : {}),
             }}
-            disabled={isLoading}
+            disabled={isLoading || !hasUnsavedChanges}
           >
-            {isLoading ? "Saving..." : "Save Configuration"}
+            Review changes
           </button>
         </footer>
       )}
+      {reviewing && hasUnsavedChanges && (() => {
+        const changes = changedLines(savedContent, content);
+        return <section style={styles.section} aria-labelledby="review-title">
+          <h2 id="review-title" style={styles.sectionTitle}>Review before saving</h2>
+          <p>Changes beginning near line {changes.line}. {syntax && validate ? `${syntax} syntax checked; application behavior is not validated.` : "Syntax is not validated."}</p>
+          <p>Final newline: before {savedContent.endsWith("\n") ? "present" : "absent"}; after {content.endsWith("\n") ? "present" : "absent"}.</p>
+          <strong>Before</strong>
+          <pre style={{ ...styles.formContainer, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{changes.before || "(empty)"}</pre>
+          <strong>After</strong>
+          <pre style={{ ...styles.formContainer, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{changes.after || "(empty)"}</pre>
+          <label><input type="checkbox" checked={backup} onChange={(e) => setBackup(e.target.checked)} /> Create a private backup before saving</label>
+          <p style={styles.scanNotice}>Backups contain the same potentially sensitive data and are stored beside the target until you remove them. {backup ? "" : "Backup is disabled."}</p>
+          <p style={styles.scanNotice}>The target application may still reject this configuration. System or sensitive files can affect your machine.</p>
+          <button onClick={handleSave} disabled={isLoading} style={{ ...styles.button, ...styles.buttonSave }}>Confirm save</button>{" "}
+          <button onClick={() => setReviewing(false)} disabled={isLoading} style={{ ...styles.button, ...styles.buttonSecondary }}>Cancel</button>
+        </section>;
+      })()}
     </div>
   );
 }
@@ -313,6 +559,65 @@ const styles = {
     background: "#4d5052",
     color: "#7f8c8d",
     cursor: "not-allowed",
+  },
+  buttonSecondary: {
+    background: "#4d5052",
+    color: "#fcfcfc",
+  },
+  scanHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: "1rem",
+    flexWrap: "wrap" as const,
+  },
+  scanNotice: {
+    color: "#bdc3c7",
+    fontSize: "0.9rem",
+  },
+  scanError: {
+    color: "#f9ebeb",
+  },
+  resultList: {
+    maxHeight: "360px",
+    overflowY: "auto" as const,
+    border: "1px solid #4d5052",
+    borderRadius: "4px",
+  },
+  resultGroup: {
+    padding: "0.75rem",
+    borderBottom: "1px solid #4d5052",
+  },
+  resultTitle: {
+    margin: "0 0 0.4rem",
+    fontSize: "1rem",
+    color: "#fcfcfc",
+  },
+  resultItems: {
+    listStyle: "none",
+    padding: 0,
+    margin: 0,
+  },
+  resultButton: {
+    display: "block",
+    width: "100%",
+    textAlign: "left" as const,
+    padding: "0.4rem",
+    color: "#fcfcfc",
+    background: "transparent",
+    border: 0,
+    cursor: "pointer",
+    overflowWrap: "anywhere" as const,
+  },
+  resultPath: {
+    color: "#bdc3c7",
+    fontFamily: "monospace",
+    fontSize: "0.85rem",
+  },
+  loadedPath: {
+    color: "#bdc3c7",
+    fontSize: "0.85rem",
+    overflowWrap: "anywhere" as const,
   },
   hint: {
     color: "#7f8c8d",
