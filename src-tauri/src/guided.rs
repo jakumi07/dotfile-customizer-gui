@@ -1,6 +1,7 @@
+use crate::app_config::{AllowedChars, AppConfig, FormatOption, Syntax, ValueType};
 use crate::document::SourceDocument;
 
-fn validate(kind: &str, key: &str, value: &str) -> Result<Option<&'static str>, String> {
+pub fn validate_format_value(option: &FormatOption, value: &str) -> Result<(), String> {
     if value.trim() != value
         || value.is_empty()
         || value
@@ -9,118 +10,79 @@ fn validate(kind: &str, key: &str, value: &str) -> Result<Option<&'static str>, 
     {
         return Err("Enter a non-empty, single-line value without surrounding spaces.".into());
     }
-    let number = |min: f64, max: f64| {
-        value
-            .parse::<f64>()
-            .ok()
-            .filter(|n| n.is_finite() && *n >= min && *n <= max)
-            .is_some()
-    };
-    let valid = match (kind, key) {
-        ("kitty", "font_family") => true,
-        ("kitty", "font_size") => number(1.0, 100.0),
-        ("kitty", "background_opacity") => number(0.0, 1.0),
-        ("kitty", "window_padding_width") => number(0.0, 100.0),
-        ("kitty", "scrollback_lines") => value
-            .parse::<i32>()
-            .is_ok_and(|n| (-1..=1_000_000).contains(&n)),
-        ("kitty", "foreground" | "background") => {
-            value.len() == 7
-                && value.starts_with('#')
-                && value[1..].bytes().all(|c| c.is_ascii_hexdigit())
-        }
-        ("kitty", "detect_urls" | "enable_audio_bell") => matches!(value, "yes" | "no"),
-        ("kitty", "cursor_shape") => matches!(value, "block" | "beam" | "underline"),
-        ("konsole", "ColorScheme") => value
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-')),
-        ("konsole", "AntiAliasFonts" | "BoldIntense" | "BlinkingCursorEnabled") => {
-            matches!(value, "true" | "false")
-        }
-        ("konsole", "HistorySize") => value.parse::<u32>().is_ok_and(|n| n <= 1_000_000),
-        (
-            "gtk3" | "gtk4",
-            "gtk-theme-name" | "gtk-icon-theme-name" | "gtk-font-name" | "gtk-cursor-theme-name",
-        ) => value
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.')),
-        ("gtk3" | "gtk4", "gtk-application-prefer-dark-theme" | "gtk-enable-animations") => {
-            matches!(value, "true" | "false")
-        }
-        ("foot", "cursor.style") => matches!(value, "block" | "beam" | "underline"),
-        ("foot", "cursor.blink") => matches!(value, "yes" | "no"),
-        ("foot", "scrollback.lines") => value.parse::<u32>().is_ok_and(|n| n <= 1_000_000),
-        ("editorconfig", "indent_style") => matches!(value, "space" | "tab"),
-        ("editorconfig", "indent_size") => {
-            value.parse::<u32>().is_ok_and(|n| (1..=16).contains(&n))
-        }
-        ("editorconfig", "end_of_line") => matches!(value, "lf" | "crlf" | "cr"),
-        ("editorconfig", "trim_trailing_whitespace" | "insert_final_newline") => {
-            matches!(value, "true" | "false")
-        }
-        ("journald", "Storage") => matches!(value, "auto" | "persistent" | "volatile" | "none"),
-        ("journald", "Compress" | "ForwardToSyslog") => matches!(value, "yes" | "no"),
-        ("logind", "HandleLidSwitch" | "IdleAction") => matches!(
-            value,
-            "ignore" | "suspend" | "hibernate" | "poweroff" | "lock"
-        ),
-        ("resolved", "DNSSEC") => matches!(value, "yes" | "no" | "allow-downgrade"),
-        ("resolved", "DNSStubListener") => matches!(value, "yes" | "no" | "udp" | "tcp"),
-        ("timesyncd", "RootDistanceMaxSec") => {
-            value.parse::<u32>().is_ok_and(|n| (1..=86400).contains(&n))
-        }
-        ("timesyncd", "NTP") => value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | ':')),
-        ("coredump", "Storage") => matches!(value, "none" | "external" | "journal"),
-        ("coredump", "Compress") => matches!(value, "yes" | "no"),
-        ("mako", "default-timeout" | "border-size" | "max-visible") => {
-            value.parse::<u32>().is_ok_and(|n| n <= 100_000)
-        }
-        ("mako", "icons") => matches!(value, "1" | "0"),
-        ("mpv", "fullscreen" | "keep-open") => matches!(value, "yes" | "no"),
-        ("mpv", "volume") => value.parse::<u32>().is_ok_and(|n| n <= 100),
-        ("mpv", "hwdec") => matches!(value, "auto" | "no"),
-        ("dunst", "font") => value
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.' | ',')),
-        ("dunst", "width" | "height" | "notification_limit" | "padding" | "frame_width") => {
-            value.parse::<u32>().is_ok_and(|n| n <= 10_000)
-        }
-        ("dunst", "transparency") => value.parse::<u32>().is_ok_and(|n| n <= 100),
-        ("dunst", "word_wrap" | "progress_bar") => matches!(value, "true" | "false"),
-        ("dunst", "origin") => matches!(
-            value,
-            "top-left"
-                | "top-center"
-                | "top-right"
-                | "bottom-left"
-                | "bottom-center"
-                | "bottom-right"
-                | "left-center"
-                | "center"
-                | "right-center"
-        ),
-        _ => return Err("This guided setting is not supported.".into()),
-    };
-    if !valid {
-        return Err("The value is not valid for this guided setting.".into());
+    if !option.choices.is_empty() && !option.choices.iter().any(|choice| choice == value) {
+        return Err("Choose one of the configured values.".into());
     }
-    Ok(match (kind, key) {
-        ("konsole", "ColorScheme" | "AntiAliasFonts" | "BoldIntense") => Some("Appearance"),
-        ("konsole", "BlinkingCursorEnabled") => Some("Terminal Features"),
-        ("konsole", "HistorySize") => Some("Scrolling"),
-        ("gtk3" | "gtk4", _) => Some("Settings"),
-        ("dunst", _) => Some("global"),
-        ("foot", "cursor.style" | "cursor.blink") => Some("cursor"),
-        ("foot", "scrollback.lines") => Some("scrollback"),
-        ("editorconfig", _) => Some("*"),
-        ("journald", _) => Some("Journal"),
-        ("logind", _) => Some("Login"),
-        ("resolved", _) => Some("Resolve"),
-        ("timesyncd", _) => Some("Time"),
-        ("coredump", _) => Some("Coredump"),
-        _ => None,
+    if let Some(allowed) = option.allowed_chars {
+        let valid = value.chars().all(|c| match allowed {
+            AllowedChars::Name => c.is_alphanumeric() || matches!(c, ' ' | '_' | '-'),
+            AllowedChars::GtkName => c.is_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.'),
+            AllowedChars::Font => c.is_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.' | ','),
+            AllowedChars::Host => c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | ':'),
+        });
+        if !valid {
+            return Err("The value contains unsupported characters.".into());
+        }
+    }
+    let numeric = match option.value_type {
+        ValueType::Integer => {
+            Some(value.parse::<i64>().map_err(|_| "Enter a whole number.")? as f64)
+        }
+        ValueType::Number => Some(
+            value
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .ok_or("Enter a finite number.")?,
+        ),
+        ValueType::Boolean => {
+            value.parse::<bool>().map_err(|_| "Choose true or false.")?;
+            None
+        }
+        ValueType::Color => {
+            if value.len() != 7
+                || !value.starts_with('#')
+                || !value[1..].bytes().all(|c| c.is_ascii_hexdigit())
+            {
+                return Err("Choose a color in #RRGGBB format.".into());
+            }
+            None
+        }
+        ValueType::String => None,
+    };
+    if let Some(number) = numeric {
+        if option.min.is_some_and(|min| number < min) || option.max.is_some_and(|max| number > max)
+        {
+            return Err("The value is outside the configured range.".into());
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_configured_value(
+    syntax: Syntax,
+    option: &FormatOption,
+    value: &str,
+) -> Result<(), String> {
+    validate_format_value(option, value)?;
+    if matches!(syntax, Syntax::SectionComment | Syntax::Mako | Syntax::Mpv)
+        && value.contains(['#', '"', '\\'])
+    {
+        return Err("This value uses comment or quoted syntax; use direct text editing.".into());
+    }
+    Ok(())
+}
+
+fn toml_value(option: &FormatOption, value: &str) -> Result<toml_edit::Item, String> {
+    Ok(match option.value_type {
+        ValueType::Integer => {
+            toml_edit::value(value.parse::<i64>().map_err(|_| "Enter a whole number.")?)
+        }
+        ValueType::Number => toml_edit::value(value.parse::<f64>().map_err(|_| "Enter a number.")?),
+        ValueType::Boolean => {
+            toml_edit::value(value.parse::<bool>().map_err(|_| "Choose true or false.")?)
+        }
+        ValueType::String | ValueType::Color => toml_edit::value(value),
     })
 }
 
@@ -233,6 +195,73 @@ fn set_flat_option(
     }
 }
 
+pub fn set_custom_option(
+    config: &crate::app_config::AppConfig,
+    id: &str,
+    key: &str,
+    value: &str,
+    input: &str,
+) -> Result<String, String> {
+    let profile = config
+        .profiles
+        .iter()
+        .find(|profile| profile.id == id)
+        .ok_or("Custom configuration type no longer exists.")?;
+    let setting = profile
+        .settings
+        .iter()
+        .find(|setting| setting.key == key && setting.guided)
+        .ok_or("This custom guided setting is not enabled.")?;
+    if profile.template != crate::app_config::Template::FlatEquals {
+        return Err("This configuration type has no guided editing template.".into());
+    }
+    crate::app_config::validate_value(value)?;
+    if !setting.choices.is_empty() && !setting.choices.iter().any(|choice| choice == value) {
+        return Err("Choose one of the configured values.".into());
+    }
+    set_custom_flat_option(key, value, input)
+}
+
+fn set_custom_flat_option(key: &str, value: &str, input: &str) -> Result<String, String> {
+    if input.len() as u64 > crate::file_session::MAX_BYTES
+        || input.contains('\0')
+        || input.contains('\r') && (input.replace("\r\n", "").contains(['\r', '\n']))
+    {
+        return Err("Guided editing requires a text file with consistent line endings within the size limit.".into());
+    }
+    for line in input.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (name, existing) = line
+            .split_once('=')
+            .ok_or("This file is not a simple flat key=value document; use direct editing.")?;
+        if name.trim().is_empty()
+            || !name
+                .trim()
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+            || matches!(
+                name.trim().to_ascii_lowercase().as_str(),
+                "include" | "source"
+            )
+            || line.ends_with('\\')
+        {
+            return Err(
+                "This file is not a simple flat key=value document; use direct editing.".into(),
+            );
+        }
+        if name.trim() == key {
+            let range = value_range(existing, &['#'])?;
+            crate::app_config::validate_value(&existing[range])
+                .map_err(|_| "The existing value uses unsupported syntax; use direct editing.")?;
+        }
+    }
+    let newline = if input.contains("\r\n") { "\r\n" } else { "\n" };
+    set_flat_option("custom", key, value, input, newline)
+}
+
 fn set_git_option(key: &str, value: &str, input: &str) -> Result<String, String> {
     if value.trim() != value
         || value.is_empty()
@@ -242,19 +271,9 @@ fn set_git_option(key: &str, value: &str, input: &str) -> Result<String, String>
     {
         return Err("Enter a non-empty, single-line value without surrounding spaces.".into());
     }
-    let (section, field) = match key {
-        "user.name" => ("user", "name"),
-        "user.email" => ("user", "email"),
-        "core.editor" => ("core", "editor"),
-        "core.autocrlf" if matches!(value, "true" | "false" | "input") => ("core", "autocrlf"),
-        "pull.rebase" if matches!(value, "true" | "false" | "merges") => ("pull", "rebase"),
-        "color.ui" if matches!(value, "auto" | "always" | "never") => ("color", "ui"),
-        "init.defaultBranch" if matches!(value, "main" | "master") => ("init", "defaultBranch"),
-        "core.autocrlf" | "pull.rebase" | "color.ui" | "init.defaultBranch" => {
-            return Err("Choose a supported Git value.".into());
-        }
-        _ => return Err("This guided Git setting is not supported.".into()),
-    };
+    let (section, field) = key
+        .split_once('.')
+        .ok_or("Git settings require a section and field.")?;
     if input.contains('\0')
         || input.contains('\r') && input.replace("\r\n", "").contains(['\r', '\n'])
     {
@@ -346,20 +365,39 @@ fn set_git_option(key: &str, value: &str, input: &str) -> Result<String, String>
     }
 }
 
-pub fn set_option(kind: &str, key: &str, value: &str, input: &str) -> Result<String, String> {
+#[cfg(test)]
+fn set_option(kind: &str, key: &str, value: &str, input: &str) -> Result<String, String> {
+    set_configured_option(&AppConfig::defaults()?, kind, key, value, input)
+}
+
+pub fn set_configured_option(
+    config: &AppConfig,
+    kind: &str,
+    key: &str,
+    value: &str,
+    input: &str,
+) -> Result<String, String> {
     if input.len() as u64 > crate::file_session::MAX_BYTES {
         return Err("File exceeds the guided editing size limit.".into());
     }
-    if matches!(
-        kind,
-        "alacritty" | "starship" | "helix" | "yazi" | "atuin" | "rustfmt" | "cargo"
-    ) {
-        return set_toml_option(kind, key, value, input);
+    let format = config
+        .formats
+        .iter()
+        .find(|format| format.id == kind)
+        .ok_or("This guided configuration type is not configured.")?;
+    let option = format
+        .options
+        .iter()
+        .find(|option| option.key == key)
+        .ok_or("This guided setting is not configured.")?;
+    validate_configured_value(format.syntax, option, value)?;
+    if format.syntax == Syntax::Toml {
+        return set_toml_option(option, key, value, input);
     }
-    if kind == "git" {
+    if format.syntax == Syntax::Git {
         return set_git_option(key, value, input);
     }
-    let section = validate(kind, key, value)?;
+    let section = option.section.as_deref();
     if input.contains('\0')
         || input.contains('\r')
             && (input.replace("\r\n", "").contains('\r')
@@ -368,14 +406,20 @@ pub fn set_option(kind: &str, key: &str, value: &str, input: &str) -> Result<Str
         return Err("Guided editing requires consistent LF or CRLF line endings.".into());
     }
     let newline = if input.contains("\r\n") { "\r\n" } else { "\n" };
-    if matches!(kind, "mako" | "mpv") {
-        return set_flat_option(kind, key, value, input, newline);
+    if matches!(format.syntax, Syntax::Mako | Syntax::Mpv) {
+        return set_flat_option(
+            if format.syntax == Syntax::Mpv {
+                "mpv"
+            } else {
+                "mako"
+            },
+            key,
+            value,
+            input,
+            newline,
+        );
     }
-    let key = if kind == "foot" {
-        key.rsplit('.').next().unwrap_or(key)
-    } else {
-        key
-    };
+    let key = option.field.as_deref().unwrap_or(key);
     let mut doc = SourceDocument::new(input.to_owned());
     let mut offset = 0;
     let mut group = "";
@@ -389,7 +433,7 @@ pub fn set_option(kind: &str, key: &str, value: &str, input: &str) -> Result<Str
             .strip_suffix('\r')
             .unwrap_or(piece.strip_suffix('\n').unwrap_or(piece));
         let trimmed = line.trim();
-        if kind == "kitty" {
+        if format.syntax == Syntax::Kitty {
             if trimmed.starts_with('\\')
                 || ["include", "globinclude", "envinclude", "geninclude"]
                     .iter()
@@ -423,10 +467,8 @@ pub fn set_option(kind: &str, key: &str, value: &str, input: &str) -> Result<Str
                 }
             }
         } else {
-            if matches!(
-                kind,
-                "journald" | "logind" | "resolved" | "timesyncd" | "coredump"
-            ) && trimmed.ends_with('\\')
+            if format.syntax == Syntax::SectionSystemd
+                && trimmed.ends_with('\\')
                 && !trimmed.starts_with(['#', ';'])
             {
                 return Err("Continued lines require direct text editing.".into());
@@ -463,7 +505,7 @@ pub fn set_option(kind: &str, key: &str, value: &str, input: &str) -> Result<Str
                             );
                         }
                         let start = line.find('=').unwrap() + 1;
-                        if kind == "dunst" {
+                        if format.syntax == Syntax::SectionComment {
                             let range = value_range(&line[start..], &['#'])?;
                             match_range =
                                 Some(offset + start + range.start..offset + start + range.end);
@@ -480,7 +522,7 @@ pub fn set_option(kind: &str, key: &str, value: &str, input: &str) -> Result<Str
         doc.replace(range, value.to_owned())?;
         return Ok(doc.render());
     }
-    if kind == "kitty" {
+    if format.syntax == Syntax::Kitty {
         return Ok(append(input, &format!("{key} {value}"), newline));
     }
     let section = section.ok_or("Missing configuration section.")?;
@@ -500,7 +542,12 @@ pub fn set_option(kind: &str, key: &str, value: &str, input: &str) -> Result<Str
     }
 }
 
-fn set_toml_option(kind: &str, key: &str, value: &str, input: &str) -> Result<String, String> {
+fn set_toml_option(
+    option: &FormatOption,
+    key: &str,
+    value: &str,
+    input: &str,
+) -> Result<String, String> {
     if value.trim() != value
         || value.is_empty()
         || value
@@ -512,93 +559,7 @@ fn set_toml_option(kind: &str, key: &str, value: &str, input: &str) -> Result<St
     if input.contains('\r') && input.replace("\r\n", "").contains(['\r', '\n']) {
         return Err("Guided editing requires consistent LF or CRLF line endings.".into());
     }
-    let mut new_value = match (kind, key) {
-        ("alacritty", "font.size") => {
-            let n = value
-                .parse::<f64>()
-                .ok()
-                .filter(|n| n.is_finite() && *n >= 1.0 && *n <= 100.0)
-                .ok_or("Font size must be between 1 and 100.")?;
-            toml_edit::value(n)
-        }
-        ("alacritty", "window.opacity") => {
-            let n = value
-                .parse::<f64>()
-                .ok()
-                .filter(|n| n.is_finite() && *n >= 0.0 && *n <= 1.0)
-                .ok_or("Opacity must be between 0 and 1.")?;
-            toml_edit::value(n)
-        }
-        ("alacritty", "window.dynamic_padding" | "selection.save_to_clipboard")
-        | (
-            "starship",
-            "add_newline"
-            | "follow_symlinks"
-            | "directory.truncate_to_repo"
-            | "git_status.disabled"
-            | "package.disabled",
-        )
-        | ("helix", "editor.mouse" | "editor.auto-format")
-        | ("yazi", "mgr.show_hidden" | "mgr.show_symlink")
-        | ("atuin", "auto_sync" | "show_preview")
-        | ("rustfmt", "hard_tabs")
-        | ("cargo", "net.offline") => {
-            let enabled = value.parse::<bool>().map_err(|_| "Choose true or false.")?;
-            toml_edit::value(enabled)
-        }
-        ("alacritty", "scrolling.history") => {
-            let n = value
-                .parse::<i64>()
-                .ok()
-                .filter(|n| *n >= 0 && *n <= 100_000)
-                .ok_or("History must be between 0 and 100000.")?;
-            toml_edit::value(n)
-        }
-        ("starship", "scan_timeout" | "command_timeout" | "directory.truncation_length") => {
-            let n = value
-                .parse::<i64>()
-                .ok()
-                .filter(|n| (0..=60_000).contains(n))
-                .ok_or("Enter an integer between 0 and 60000.")?;
-            toml_edit::value(n)
-        }
-        ("rustfmt", "max_width" | "tab_spaces") | ("cargo", "build.jobs") => {
-            let n = value
-                .parse::<i64>()
-                .ok()
-                .filter(|n| (1..=1000).contains(n))
-                .ok_or("Enter an integer between 1 and 1000.")?;
-            toml_edit::value(n)
-        }
-        ("helix", "editor.line-number") if matches!(value, "absolute" | "relative") => {
-            toml_edit::value(value)
-        }
-        ("cargo", "term.color") if matches!(value, "auto" | "always" | "never") => {
-            toml_edit::value(value)
-        }
-        ("alacritty", "font.normal.family") => toml_edit::value(value),
-        ("alacritty", "colors.primary.foreground" | "colors.primary.background") => {
-            if value.len() != 7
-                || !value.starts_with('#')
-                || !value[1..].bytes().all(|c| c.is_ascii_hexdigit())
-            {
-                return Err("Choose a color in #RRGGBB format.".into());
-            }
-            toml_edit::value(value)
-        }
-        ("alacritty", "cursor.style.shape") if matches!(value, "Block" | "Beam" | "Underline") => {
-            toml_edit::value(value)
-        }
-        ("alacritty", "cursor.style.blinking")
-            if matches!(value, "Never" | "Off" | "On" | "Always") =>
-        {
-            toml_edit::value(value)
-        }
-        ("alacritty", "cursor.style.shape" | "cursor.style.blinking") => {
-            return Err("Choose a supported cursor value.".into())
-        }
-        _ => return Err("This guided TOML setting is not supported.".into()),
-    };
+    let mut new_value = toml_value(option, value)?;
     let crlf = input.contains("\r\n");
     let normalized = if crlf {
         input.replace("\r\n", "\n")
@@ -657,6 +618,50 @@ fn set_toml_option(kind: &str, key: &str, value: &str, input: &str) -> Result<St
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_flat_edits_preserve_comments_and_refuse_ambiguous_documents() {
+        assert_eq!(
+            set_custom_flat_option("volume", "20", "# header\r\nvolume = 10 # keep\r\n").unwrap(),
+            "# header\r\nvolume = 20 # keep\r\n"
+        );
+        assert!(set_custom_flat_option("volume", "20", "volume=1\nvolume=2\n").is_err());
+        assert!(set_custom_flat_option("volume", "20", "[section]\nvolume=1\n").is_err());
+        assert!(set_custom_flat_option("volume", "20", "include=other\n").is_err());
+        assert!(set_custom_flat_option("volume", "20", "volume=\"10\"\n").is_err());
+        assert!(set_custom_flat_option("volume", "20", "volume=1\r\nx=2\n").is_err());
+    }
+
+    #[test]
+    fn custom_guided_options_require_saved_enabled_settings_and_valid_choices() {
+        use crate::app_config::{AppConfig, Profile, Setting, Template};
+        let mut config = AppConfig::empty();
+        config.profiles.push(Profile {
+            id: "example".into(),
+            path_suffix: ".special".into(),
+            name: "Example".into(),
+            about: "".into(),
+            what: "".into(),
+            impact: "".into(),
+            template: Template::FlatEquals,
+            settings: vec![Setting {
+                key: "volume".into(),
+                label: "Volume".into(),
+                description: "".into(),
+                example: "20".into(),
+                choices: vec!["10".into(), "20".into()],
+                guided: true,
+            }],
+        });
+        assert_eq!(
+            set_custom_option(&config, "example", "volume", "20", "volume=10\n").unwrap(),
+            "volume=20\n"
+        );
+        assert!(set_custom_option(&config, "example", "volume", "30", "").is_err());
+        assert!(set_custom_option(&config, "example", "volume", "20\nother=1", "").is_err());
+        assert!(set_custom_option(&config, "example", "unknown", "20", "").is_err());
+        config.profiles[0].settings[0].guided = false;
+        assert!(set_custom_option(&config, "example", "volume", "20", "").is_err());
+    }
     #[test]
     fn new_formats_stage_documented_settings() {
         let cases = [

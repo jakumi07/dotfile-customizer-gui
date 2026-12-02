@@ -5,13 +5,16 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import GuidedPanel from "./GuidedPanel";
 import { describeFile, type FileHelp, type FileInfo } from "./fileHelp";
 import { lookupSettingHelp, type SettingHelp } from "./settingHelp";
+import SettingsPanel from "./SettingsPanel";
+import { emptyConfig, validateConfig, type AppConfig, type ConfigView } from "./appConfig";
 
 type OpenedFile = { path: string; target: string; content: string; syntax: "JSON" | "TOML" | null };
-type Tab = "opening" | "manual" | "scanner" | "editor";
+type Tab = "opening" | "manual" | "scanner" | "settings" | "editor";
 const tabs: { id: Tab; label: string }[] = [
   { id: "opening", label: "Opening" },
   { id: "manual", label: "Manual path" },
   { id: "scanner", label: "File scanner" },
+  { id: "settings", label: "App settings" },
   { id: "editor", label: "File editor" },
 ];
 
@@ -47,6 +50,14 @@ const SOURCE_PADDING = 8;
 const HOVER_DELAY_MS = 300;
 
 export default function App() {
+  const [appConfig, setAppConfig] = useState<AppConfig>(emptyConfig);
+  const [configDraft, setConfigDraft] = useState<AppConfig>(emptyConfig);
+  const [configPath, setConfigPath] = useState<string | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [configBusy, setConfigBusy] = useState(false);
+  const [configReady, setConfigReady] = useState(false);
+  const [configRevision, setConfigRevision] = useState(0);
+  const configDirty = JSON.stringify(appConfig) !== JSON.stringify(configDraft);
   const [activeTab, setActiveTab] = useState<Tab>("opening");
   const [filePath, setFilePath] = useState("");
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
@@ -76,7 +87,7 @@ export default function App() {
     if (fileHelp?.help.title === file.name && fileHelp.help.app === file.app && event.type === "mousemove") return;
     const { clientX, clientY } = event;
     window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => setFileHelp({ help: describeFile(file), x: clientX + 12, y: clientY + 16 }), HOVER_DELAY_MS);
+    hoverTimer.current = window.setTimeout(() => setFileHelp({ help: describeFile(file, appConfig), x: clientX + 12, y: clientY + 16 }), HOVER_DELAY_MS);
   };
   const hideFileHelp = () => {
     window.clearTimeout(hoverTimer.current);
@@ -93,7 +104,7 @@ export default function App() {
     const request = hoverRequest.current;
     const text = content.replace(/\r\n/g, "\n");
     hoverTimer.current = window.setTimeout(async () => {
-      const help = await lookupSettingHelp(loadedPath ?? "", text, line);
+      const help = await lookupSettingHelp(loadedPath ?? "", text, line, appConfig);
       if (help && request === hoverRequest.current) setHoverHelp({ help, x: clientX + 12, y: clientY + 16 });
     }, HOVER_DELAY_MS);
   };
@@ -113,7 +124,47 @@ export default function App() {
   const scanCounter = useRef(0);
   const focusTab = useRef<Tab | null>(null);
   const dirtyRef = useRef(false);
-  dirtyRef.current = hasUnsavedChanges;
+  dirtyRef.current = hasUnsavedChanges || configDirty;
+
+  const loadAppConfig = async (reload = false) => {
+    setConfigBusy(true);
+    setConfigReady(false);
+    setConfigError(null);
+    try {
+      const result = await invoke<ConfigView>(reload ? "reload_app_config" : "load_app_config");
+      validateConfig(result.config);
+      setAppConfig(result.config);
+      setConfigDraft(result.config);
+      setConfigPath(result.path);
+      setConfigRevision((revision) => revision + 1);
+      setConfigReady(true);
+    } catch (error) {
+      setConfigError(`Could not load DotTinker settings: ${String(error)}`);
+    } finally {
+      setConfigBusy(false);
+    }
+  };
+  useEffect(() => { void loadAppConfig(); }, []);
+
+  const saveAppConfig = async () => {
+    setConfigBusy(true);
+    setConfigError(null);
+    try {
+      validateConfig(configDraft);
+      const result = await invoke<ConfigView>("save_app_config", { config: configDraft });
+      setAppConfig(result.config);
+      setConfigDraft(result.config);
+      setConfigPath(result.path);
+      setConfigRevision((revision) => revision + 1);
+      setConfigReady(true);
+      hideHelp();
+      hideFileHelp();
+    } catch (error) {
+      setConfigError(`Could not save DotTinker settings: ${String(error)}`);
+    } finally {
+      setConfigBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (focusTab.current === activeTab) {
@@ -415,6 +466,10 @@ export default function App() {
               <strong>File editor</strong>
               <span>{loadedPath ? "Return to your open file and review your changes." : "View the editor and its guided settings."}</span>
             </button>
+            <button type="button" onClick={() => selectTab("settings")}>
+              <strong>App settings</strong>
+              <span>Customize file descriptions, tooltips and configuration types.</span>
+            </button>
           </nav>
           {loadedPath && <p className="opening-current">Open file: {loadedPath}{hasUnsavedChanges ? " (unsaved changes)" : ""}</p>}
         </section>
@@ -423,6 +478,20 @@ export default function App() {
           <p>Review the preview before saving. Private backups are enabled by default, and files are opened without elevated permissions.</p>
         </section>
       </div>
+
+      <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden={activeTab !== "settings"}>
+        {configError && <p role="alert">{configError}</p>}
+        {configError && configPath !== null && <button type="button" disabled={configBusy} onClick={() => {
+          if (!configDirty || window.confirm("Discard unsaved app settings and reload from disk?")) void loadAppConfig(true);
+        }}>Reload app settings from disk</button>}
+        {configPath === null
+          ? <div><p>{configBusy ? "Loading app settings..." : "App settings are unavailable."}</p>
+            {!configBusy && <button type="button" onClick={() => void loadAppConfig(true)}>Retry loading app settings</button>}</div>
+          : <SettingsPanel path={configPath} config={configDraft} dirty={configDirty} busy={configBusy}
+              onChange={setConfigDraft} onSave={() => void saveAppConfig()} onDiscard={() => { setConfigDraft(appConfig); if (configReady) setConfigError(null); }} />}
+      </div>
+
+      {configError && activeTab !== "settings" && <p role="alert">{configError} Open App settings for details.</p>}
 
       {/* Path Loader Section */}
       <div role="tabpanel" id="panel-manual" aria-labelledby="tab-manual" hidden={activeTab !== "manual"}>
@@ -474,7 +543,7 @@ export default function App() {
               {scanCancelling ? "Cancelling..." : "Cancel scan"}
             </button>
           ) : (
-            <button onClick={handleScan} style={{ ...styles.button, ...styles.buttonPrimary }}>
+            <button onClick={handleScan} disabled={!configReady} style={{ ...styles.button, ...styles.buttonPrimary }}>
               Scan for files
             </button>
           )}
@@ -592,7 +661,7 @@ export default function App() {
           </div>
         ) : (
           <>
-            <GuidedPanel key={loadedPath} path={loadedPath} content={content} disabled={isLoading || mixedNewlines}
+            <GuidedPanel key={`${loadedPath}:${configRevision}`} path={loadedPath} content={content} disabled={isLoading || mixedNewlines || configBusy || !configReady} config={appConfig}
               onChange={(updated) => { setContent(updated); setReviewing(false); setError(null); }}
               onError={setError} onBusyChange={setIsLoading} />
             <h3 className="source-heading">Write your own configuration</h3>

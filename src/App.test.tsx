@@ -4,9 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import App from "./App";
 import { detectedKind } from "./GuidedPanel";
 import { lookupSettingHelp } from "./settingHelp";
+import { emptyConfig } from "./appConfig";
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), onClose: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), configInvoke: vi.fn(), onClose: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (command: string, args?: unknown) =>
+  command === "load_app_config" || command === "reload_app_config" || command === "save_app_config"
+    ? mocks.configInvoke(command, args) : mocks.invoke(command, args) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() => {}) }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ onCloseRequested: mocks.onClose }),
@@ -14,6 +17,10 @@ vi.mock("@tauri-apps/api/window", () => ({
 
 beforeEach(() => {
   mocks.invoke.mockReset();
+  mocks.configInvoke.mockReset().mockResolvedValue({
+    path: "/home/user/.config/dottinker/config.json",
+    config: emptyConfig(),
+  });
   mocks.onClose.mockReset().mockResolvedValue(() => {});
   mocks.invoke.mockImplementation((command: string) => {
     if (command === "open_editor_file") return Promise.resolve({
@@ -35,6 +42,180 @@ function renderApp() {
 }
 
 describe("editor workflow", () => {
+  it("uses configured setting descriptions for built-in and custom types", async () => {
+    const config = emptyConfig();
+    config.profiles.push({ id: "example", pathSuffix: ".special", name: "Example", about: "", what: "", impact: "", template: "none", settings: [{ key: "volume", label: "Volume", description: "Custom volume help", example: "", choices: [], guided: false }] });
+    config.formats.find((format) => format.id === "kitty")!.options.find((option) => option.key === "font_size")!.description = "Custom font help";
+    expect((await lookupSettingHelp("/home/u/.config/kitty/kitty.conf", "font_size 12", 0, config))?.what).toBe("Custom font help");
+    expect((await lookupSettingHelp("/home/u/settings.special", "volume=10", 0, config))?.what).toBe("Custom volume help");
+  });
+
+  it("allows selecting a manual-only custom guided type without matching every path", async () => {
+    mocks.configInvoke.mockResolvedValue({
+      path: "/tmp/config.json",
+      config: {
+        ...emptyConfig(),
+        profiles: [{ id: "manual", pathSuffix: "", name: "Manual type", about: "", what: "", impact: "", template: "flat-equals", settings: [{ key: "size", label: "Size", description: "Manual size", example: "1", choices: [], guided: true }] }],
+      },
+    });
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/home/user/.config/kitty/kitty.conf" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    await screen.findByLabelText("File contents");
+    const type = screen.getByLabelText("Configuration type") as HTMLSelectElement;
+    expect(type.value).toBe("kitty");
+    fireEvent.change(type, { target: { value: "custom:manual" } });
+    expect(screen.getByRole("button", { name: /Size \(size\)/ })).toBeTruthy();
+  });
+
+  it("edits and resets provided descriptions", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /App settings/ }));
+    await screen.findByText(/Customizations are saved/);
+    const original = (screen.getByLabelText("Setting description") as HTMLInputElement).value;
+    fireEvent.change(screen.getByLabelText("Setting description"), { target: { value: "Replacement help" } });
+    expect((screen.getByLabelText("Setting description") as HTMLInputElement).value).toBe("Replacement help");
+    fireEvent.click(screen.getByRole("button", { name: "Reset guided setting" }));
+    expect((screen.getByLabelText("Setting description") as HTMLInputElement).value).toBe(original);
+    fireEvent.change(screen.getByLabelText("File description"), { target: { value: "Replacement file help" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reset file description" }));
+    expect((screen.getByLabelText("File description") as HTMLInputElement).value).not.toBe("Replacement file help");
+  });
+
+  it("applies edited format detection and guided settings after saving", async () => {
+    mocks.configInvoke.mockImplementation((command: string, args?: { config: unknown }) =>
+      Promise.resolve({ path: "/tmp/config.json", config: command === "save_app_config" ? args!.config : emptyConfig() }));
+    mocks.invoke.mockImplementation((command: string) => {
+      if (command === "open_editor_file") return Promise.resolve({ path: "/tmp/kitty/custom.conf", target: "/tmp/kitty/custom.conf", content: "font_size 11\n" });
+      if (command === "set_guided_option") return Promise.resolve("font_size 12\n");
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /App settings/ }));
+    await screen.findByText(/Customizations are saved/);
+    fireEvent.change(screen.getByLabelText("Detection path suffix"), { target: { value: "/custom.conf" } });
+    fireEvent.change(screen.getByLabelText("Configured setting"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Setting description"), { target: { value: "My size help" } });
+    fireEvent.change(screen.getByLabelText("Maximum (optional)"), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save app settings" }));
+    await waitFor(() => expect(mocks.configInvoke).toHaveBeenCalledWith("save_app_config", expect.objectContaining({
+      config: expect.objectContaining({ formats: expect.arrayContaining([expect.objectContaining({
+        id: "kitty", matches: [{ suffix: "/custom.conf", component: "kitty" }],
+        options: expect.arrayContaining([expect.objectContaining({ key: "font_size", max: 20, description: "My size help" })]),
+      })]) }),
+    })));
+    fireEvent.click(screen.getByRole("tab", { name: "Manual path" }));
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/tmp/kitty/custom.conf" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    await screen.findByLabelText("File contents");
+    expect((screen.getByLabelText("Configuration type") as HTMLSelectElement).value).toBe("kitty");
+    fireEvent.click(screen.getByRole("button", { name: /Font size \(font_size\)/ }));
+    expect(screen.getByText("My size help")).toBeTruthy();
+    expect((screen.getByLabelText("Value") as HTMLInputElement).max).toBe("20");
+  });
+
+  it("adds a format definition and uses its guided setting", async () => {
+    mocks.configInvoke.mockImplementation((command: string, args?: { config: unknown }) =>
+      Promise.resolve({ path: "/tmp/config.json", config: command === "save_app_config" ? args!.config : emptyConfig() }));
+    mocks.invoke.mockImplementation((command: string) => {
+      if (command === "open_editor_file") return Promise.resolve({ path: "/tmp/example.conf", target: "/tmp/example.conf", content: "mode normal\n" });
+      if (command === "set_guided_option") return Promise.resolve("mode fast\n");
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /App settings/ }));
+    await screen.findByText(/Customizations are saved/);
+    fireEvent.click(screen.getByRole("button", { name: "Add format definition" }));
+    fireEvent.change(screen.getByLabelText("Format ID"), { target: { value: "example" } });
+    fireEvent.change(screen.getByLabelText("Format label"), { target: { value: "Example format" } });
+    fireEvent.change(screen.getByLabelText("Scanner label"), { target: { value: "Example (likely)" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add detection rule" }));
+    fireEvent.change(screen.getByLabelText("Detection path suffix"), { target: { value: "/example.conf" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add guided setting" }));
+    fireEvent.change(screen.getByLabelText("Guided setting key"), { target: { value: "mode" } });
+    fireEvent.change(screen.getByLabelText("Setting display label"), { target: { value: "Mode" } });
+    fireEvent.change(screen.getByLabelText("Guided example"), { target: { value: "fast" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save app settings" }));
+    await waitFor(() => expect(mocks.configInvoke).toHaveBeenCalledWith("save_app_config", expect.objectContaining({
+      config: expect.objectContaining({ formats: expect.arrayContaining([expect.objectContaining({ id: "example" })]) }),
+    })));
+    fireEvent.click(screen.getByRole("tab", { name: "Manual path" }));
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/tmp/example.conf" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    await screen.findByLabelText("File contents");
+    expect((screen.getByLabelText("Configuration type") as HTMLSelectElement).value).toBe("example");
+    fireEvent.click(screen.getByRole("button", { name: /Mode \(mode\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add or update setting" }));
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("set_guided_option", {
+      kind: "example", key: "mode", value: "fast", content: "mode normal\n",
+    }));
+  });
+
+  it("saves a custom profile and uses it immediately for guided editing", async () => {
+    mocks.configInvoke.mockImplementation((command: string, args?: { config: unknown }) => {
+      if (command === "save_app_config") return Promise.resolve({ path: "/home/user/.config/dottinker/config.json", config: args!.config });
+      return Promise.resolve({ path: "/home/user/.config/dottinker/config.json", config: emptyConfig() });
+    });
+    mocks.invoke.mockImplementation((command: string) => {
+      if (command === "open_editor_file") return Promise.resolve({ path: "/tmp/example.special", target: "/tmp/example.special", content: "volume=10\n", syntax: null });
+      if (command === "set_guided_option") return Promise.resolve("volume=20\n");
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /App settings/ }));
+    await screen.findByText(/Customizations are saved/);
+    fireEvent.click(screen.getByRole("button", { name: "Add configuration type" }));
+    fireEvent.change(screen.getByLabelText("Type ID (lowercase letters, digits, hyphens)"), { target: { value: "example" } });
+    fireEvent.change(screen.getByLabelText("Type name"), { target: { value: "Example app" } });
+    fireEvent.change(screen.getByLabelText("Path suffix (optional for guided types)"), { target: { value: ".special" } });
+    fireEvent.change(screen.getByLabelText("Guided editing template"), { target: { value: "flat-equals" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add setting" }));
+    fireEvent.change(screen.getByLabelText("Setting key"), { target: { value: "volume" } });
+    fireEvent.change(screen.getByLabelText("Setting label"), { target: { value: "Volume" } });
+    fireEvent.change(screen.getByLabelText("Setting tooltip"), { target: { value: "Changes volume" } });
+    fireEvent.change(screen.getByLabelText("Example value"), { target: { value: "20" } });
+    fireEvent.click(screen.getByLabelText("Enable guided editing for this setting"));
+    fireEvent.click(screen.getByRole("button", { name: "Save app settings" }));
+    await waitFor(() => expect(mocks.configInvoke).toHaveBeenCalledWith("save_app_config", expect.objectContaining({ config: expect.objectContaining({ profiles: [expect.objectContaining({ id: "example" })] }) })));
+    fireEvent.click(screen.getByRole("tab", { name: "Manual path" }));
+    fireEvent.change(screen.getByLabelText("Absolute File Path"), { target: { value: "/tmp/example.special" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load File" }));
+    await screen.findByLabelText("File contents");
+    fireEvent.click(screen.getByRole("button", { name: /Volume \(volume\)/ }));
+    expect(screen.getByText("Changes volume")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add or update setting" }));
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("set_guided_option", { kind: "custom:example", key: "volume", value: "20", content: "volume=10\n" }));
+  });
+
+  it("protects unsaved app settings on close and preserves them after save errors", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    mocks.configInvoke.mockImplementation((command: string) => command === "save_app_config"
+      ? Promise.reject("File changed on disk")
+      : Promise.resolve({ path: "/tmp/config.json", config: emptyConfig() }));
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /App settings/ }));
+    await screen.findByText(/Customizations are saved/);
+    fireEvent.click(screen.getByRole("button", { name: "Add configuration type" }));
+    fireEvent.change(screen.getByLabelText("Type name"), { target: { value: "Not saved" } });
+    const preventDefault = vi.fn();
+    const handler = mocks.onClose.mock.calls[0][0] as (event: { preventDefault: () => void }) => void;
+    handler({ preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Save app settings" }));
+    await screen.findByText(/Could not save DotTinker settings: File changed on disk/);
+    expect((screen.getByLabelText("Type name") as HTMLInputElement).value).toBe("Not saved");
+    confirm.mockRestore();
+  });
+
+  it("reports invalid app settings and allows retrying after repair", async () => {
+    mocks.configInvoke.mockRejectedValueOnce("/tmp/config.json: Invalid app configuration");
+    render(<App />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not load DotTinker settings");
+    fireEvent.click(screen.getByRole("button", { name: /App settings/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading app settings" }));
+    await screen.findByText(/Customizations are saved/);
+    expect(screen.queryByText(/Could not load DotTinker settings/)).toBeNull();
+  });
   it("starts with the expanded menu and supports keyboard navigation and returning to Opening", () => {
     render(<App />);
     expect(screen.queryByRole("tablist")).toBeNull();
@@ -251,6 +432,12 @@ describe("editor workflow", () => {
   });
 
   describe("scanner", () => {
+    async function startScan() {
+      const button = screen.getByRole("button", { name: "Scan for files" }) as HTMLButtonElement;
+      await waitFor(() => expect(button.disabled).toBe(false));
+      fireEvent.click(button);
+    }
+
     it("opens a scan result in the editor and retains results after switching back", async () => {
       mocks.invoke.mockImplementation((command: string) => {
         if (command === "scan_config_files") return Promise.resolve({
@@ -265,7 +452,7 @@ describe("editor workflow", () => {
       });
       render(<App />);
       fireEvent.click(screen.getByRole("button", { name: /File scanner/ }));
-      fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
+      await startScan();
       fireEvent.click(await screen.findByRole("button", { name: /kitty\.conf/ }));
       await screen.findByLabelText("File contents");
       expect(screen.getByRole("tab", { name: "File editor" }).getAttribute("aria-selected")).toBe("true");
@@ -293,7 +480,7 @@ describe("editor workflow", () => {
       });
       renderApp();
       fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
-      fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
+      await startScan();
       await screen.findByRole("button", { name: /kitty\.conf/ });
       expect(screen.getByText(/links outside scan boundaries: 1/)).toBeTruthy();
       expect(mocks.invoke).toHaveBeenCalledWith("scan_config_files", {
@@ -318,7 +505,7 @@ describe("editor workflow", () => {
       });
       renderApp();
       fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
-      fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
+      await startScan();
       await screen.findByRole("button", { name: /kitty\.conf/ });
       fireEvent.change(screen.getByLabelText("Search scan results"), { target: { value: "alacritty" } });
       expect(screen.queryByRole("button", { name: /kitty\.conf/ })).toBeNull();
@@ -338,7 +525,7 @@ describe("editor workflow", () => {
       });
       renderApp();
       fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
-      fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
+      await startScan();
       const button = await screen.findByRole("button", { name: /kitty\.conf/ });
       fireEvent.mouseEnter(button.closest("li")!);
       const tip = await screen.findByRole("tooltip");
@@ -368,7 +555,7 @@ describe("editor workflow", () => {
       });
       renderApp();
       fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
-      fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
+      await startScan();
       await screen.findByRole("button", { name: /kitty\.conf/ });
       expect(screen.getByRole("button", { name: /akonadi \(2 apps, 2 files\)/ })).toBeTruthy();
       fireEvent.click(screen.getByLabelText(/Only fully supported formats/));
@@ -380,7 +567,7 @@ describe("editor workflow", () => {
       mocks.invoke.mockRejectedValue("Command scan_config_files not found");
       renderApp();
       fireEvent.click(screen.getByRole("tab", { name: "File scanner" }));
-      fireEvent.click(screen.getByRole("button", { name: "Scan for files" }));
+      await startScan();
       expect(await screen.findByText(/backend may be out of date/)).toBeTruthy();
     });
   });
