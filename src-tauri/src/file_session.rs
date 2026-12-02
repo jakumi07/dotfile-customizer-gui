@@ -304,7 +304,7 @@ fn check_inode_flags(file: &File) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-struct AnchoredTempFile {
+pub(crate) struct AnchoredTempFile {
     directory: File,
     file: File,
     name: CString,
@@ -314,7 +314,7 @@ struct AnchoredTempFile {
 
 #[cfg(target_os = "macos")]
 impl AnchoredTempFile {
-    fn create(directory: &File, parent: &Path, prefix: &str) -> Result<Self, String> {
+    pub(crate) fn create(directory: &File, parent: &Path, prefix: &str) -> Result<Self, String> {
         let directory = directory
             .try_clone()
             .map_err(|e| format!("Cannot retain directory handle: {e}"))?;
@@ -342,12 +342,30 @@ impl AnchoredTempFile {
         Err("Cannot allocate a unique temporary file name.".into())
     }
 
-    fn as_file(&self) -> &File {
+    pub(crate) fn as_file(&self) -> &File {
         &self.file
     }
 
-    fn as_file_mut(&mut self) -> &mut File {
+    pub(crate) fn as_file_mut(&mut self) -> &mut File {
         &mut self.file
+    }
+
+    pub(crate) fn persist_noclobber(&mut self, target: &std::ffi::OsStr) -> std::io::Result<()> {
+        let target = c_name(target)?;
+        let result = unsafe {
+            libc::renameatx_np(
+                self.directory.as_raw_fd(),
+                self.name.as_ptr(),
+                self.directory.as_raw_fd(),
+                target.as_ptr(),
+                libc::RENAME_EXCL,
+            )
+        };
+        if result != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        self.keep = true;
+        Ok(())
     }
 
     fn name(&self) -> &std::ffi::OsStr {
