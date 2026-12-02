@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Write;
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -578,12 +579,22 @@ impl ConfigStore {
                 crate::file_session::check_directory_safety(&current)
             };
             check_directory()?;
+            #[cfg(target_os = "linux")]
             let anchored = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
+            #[cfg(target_os = "linux")]
             let mut temp = tempfile::Builder::new()
                 .prefix(".dottinker-config-")
                 .tempfile_in(&anchored)
                 .map_err(|e| format!("Cannot stage app configuration: {e}"))?;
-            temp.write_all(content.as_bytes())
+            #[cfg(target_os = "macos")]
+            let mut temp = crate::file_session::AnchoredTempFile::create(
+                &directory,
+                parent,
+                ".dottinker-config-",
+            )
+            .map_err(|e| format!("Cannot stage app configuration: {e}"))?;
+            temp.as_file_mut()
+                .write_all(content.as_bytes())
                 .and_then(|_| temp.as_file().sync_all())
                 .map_err(|e| format!("Cannot write app configuration: {e}"))?;
             check_directory()?;
@@ -591,11 +602,16 @@ impl ConfigStore {
                 .path
                 .file_name()
                 .ok_or("Configuration has no file name.")?;
+            #[cfg(target_os = "linux")]
             temp.persist_noclobber(anchored.join(name)).map_err(|e| {
                 format!(
                     "Cannot create app configuration (it may have appeared since loading): {}",
                     e.error
                 )
+            })?;
+            #[cfg(target_os = "macos")]
+            temp.persist_noclobber(name).map_err(|e| {
+                format!("Cannot create app configuration (it may have appeared since loading): {e}")
             })?;
             check_directory().map_err(|e| format!("App configuration was created, but {e}"))?;
             directory.sync_all().map_err(|e| {
@@ -803,6 +819,26 @@ mod tests {
         fs::write(&path, "external").unwrap();
         assert!(store.save(AppConfig::empty()).is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), "external");
+    }
+
+    #[test]
+    fn refuses_to_overwrite_a_file_that_appears_before_initial_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut store = ConfigStore {
+            path: path.clone(),
+            config: AppConfig::empty(),
+            session: None,
+        };
+        fs::write(&path, "external").unwrap();
+
+        assert!(store
+            .save(AppConfig::empty())
+            .unwrap_err()
+            .contains("may have appeared"));
+        assert_eq!(fs::read_to_string(path).unwrap(), "external");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert!(store.session.is_none());
     }
 
     #[test]
