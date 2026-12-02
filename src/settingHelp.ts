@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import { catalogs, detectedKind, type Option } from "./GuidedPanel";
+import { type Option } from "./GuidedPanel";
 import { parseSettingLine } from "./settingLine";
-import { emptyConfig, profileForPath, type AppConfig } from "./appConfig";
+import { emptyConfig, formatForPath, profileForPath, type AppConfig } from "./appConfig";
 
 export type SettingHelp = { key: string; value: string; what: string | null; effect: string | null; source: string | null };
 
@@ -19,13 +19,9 @@ export async function lookupSettingHelp(path: string, content: string, lineIndex
   const profile = profileForPath(config, path);
   const custom = profile?.settings.find((item) => item.key === line.fullKey || item.key === line.key);
   if (custom) return { key: line.fullKey, value: line.value, what: custom.description || null, effect: custom.choices.length ? `Accepted values: ${custom.choices.join(", ")}.` : null, source: "Custom configuration" };
-  const kind = detectedKind(path);
-  const options = kind === "none" ? [] : catalogs[kind];
+  const options = formatForPath(config, path)?.options ?? [];
   const option = options.find((item) => item.key === line.fullKey) ?? options.find((item) => item.key === line.key);
-  if (option) {
-    const override = config.settingHelp.find((entry) => entry.kind === kind && entry.key === option.key);
-    return { key: line.fullKey, value: line.value, what: override?.description ?? option.description, effect: effectOf(option), source: override ? "Custom configuration" : "Built-in catalog" };
-  }
+  if (option) return { key: line.fullKey, value: line.value, what: option.description, effect: effectOf(option), source: "App configuration" };
   let doc: string | null = null;
   try {
     doc = await invoke<string | null>("lookup_setting_doc", { path, key: line.key });

@@ -1,0 +1,2468 @@
+{
+  "version": 2,
+  "formats": [
+    {
+      "id": "kitty",
+      "label": "Kitty configuration",
+      "reference": "https://sw.kovidgoyal.net/kitty/conf/",
+      "matches": [
+        {
+          "suffix": "/kitty.conf",
+          "component": "kitty"
+        }
+      ],
+      "options": [
+        {
+          "key": "font_family",
+          "label": "Font family",
+          "description": "Font used for terminal text.",
+          "example": "monospace",
+          "valueType": "string"
+        },
+        {
+          "key": "font_size",
+          "label": "Font size",
+          "description": "Font size in points (1–100).",
+          "example": "12",
+          "type": "number",
+          "min": 1,
+          "max": 100,
+          "step": "0.5",
+          "valueType": "number"
+        },
+        {
+          "key": "foreground",
+          "label": "Text color",
+          "description": "Terminal foreground color.",
+          "example": "#dddddd",
+          "type": "color",
+          "valueType": "color"
+        },
+        {
+          "key": "background",
+          "label": "Background color",
+          "description": "Terminal background color.",
+          "example": "#111111",
+          "type": "color",
+          "valueType": "color"
+        },
+        {
+          "key": "background_opacity",
+          "label": "Background opacity",
+          "description": "Opacity from 0 to 1.",
+          "example": "1",
+          "type": "number",
+          "min": 0,
+          "max": 1,
+          "step": "0.05",
+          "valueType": "number"
+        },
+        {
+          "key": "cursor_shape",
+          "label": "Cursor shape",
+          "description": "Default cursor shape; applications may override it.",
+          "example": "block",
+          "choices": [
+            "block",
+            "beam",
+            "underline"
+          ],
+          "valueType": "string"
+        },
+        {
+          "key": "scrollback_lines",
+          "label": "Scrollback lines",
+          "description": "Lines kept in memory; -1 means effectively unlimited.",
+          "example": "10000",
+          "type": "number",
+          "min": -1,
+          "max": 1000000,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "window_padding_width",
+          "label": "Window padding",
+          "description": "Blank space on all sides in points (0–100).",
+          "example": "0",
+          "type": "number",
+          "min": 0,
+          "max": 100,
+          "step": "0.5",
+          "valueType": "number"
+        },
+        {
+          "key": "enable_audio_bell",
+          "label": "Audible bell",
+          "description": "Enable terminal bell sounds.",
+          "example": "no",
+          "choices": [
+            "yes",
+            "no"
+          ],
+          "valueType": "string"
+        },
+        {
+          "key": "detect_urls",
+          "label": "Highlight URLs",
+          "description": "Detect and highlight URLs.",
+          "example": "yes",
+          "choices": [
+            "yes",
+            "no"
+          ],
+          "valueType": "string"
+        }
+      ],
+      "scanLabel": "Kitty (likely)",
+      "syntax": "kitty"
+    },
+    {
+      "id": "konsole",
+      "label": "Konsole profile",
+      "reference": "https://github.com/KDE/konsole/blob/master/src/profile/Profile.cpp",
+      "matches": [
+        {
+          "suffix": ".profile",
+          "component": "konsole"
+        }
+      ],
+      "options": [
+        {
+          "key": "ColorScheme",
+          "label": "Color scheme",
+          "description": "Name of an installed Konsole color scheme.",
+          "example": "Breeze",
+          "valueType": "string",
+          "section": "Appearance",
+          "allowedChars": "name"
+        },
+        {
+          "key": "AntiAliasFonts",
+          "label": "Smooth fonts",
+          "description": "Enable font anti-aliasing.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "string",
+          "section": "Appearance"
+        },
+        {
+          "key": "BoldIntense",
+          "label": "Bold intense text",
+          "description": "Render intense text in bold.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "string",
+          "section": "Appearance"
+        },
+        {
+          "key": "BlinkingCursorEnabled",
+          "label": "Blinking cursor",
+          "description": "Allow the cursor to blink.",
+          "example": "false",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "string",
+          "section": "Terminal Features"
+        },
+        {
+          "key": "HistorySize",
+          "label": "Scrollback lines",
+          "description": "Maximum fixed-size history (0–1,000,000).",
+          "example": "10000",
+          "type": "number",
+          "min": 0,
+          "max": 1000000,
+          "step": "1",
+          "valueType": "integer",
+          "section": "Scrolling"
+        }
+      ],
+      "scanLabel": "Konsole profile (likely)",
+      "syntax": "section"
+    },
+    {
+      "id": "alacritty",
+      "label": "Alacritty TOML",
+      "reference": "https://alacritty.org/config-alacritty.html",
+      "matches": [
+        {
+          "suffix": "/alacritty.toml"
+        },
+        {
+          "suffix": "/.alacritty.toml"
+        }
+      ],
+      "options": [
+        {
+          "key": "font.normal.family",
+          "label": "Font family",
+          "description": "Font used for normal terminal text.",
+          "example": "monospace",
+          "valueType": "string"
+        },
+        {
+          "key": "font.size",
+          "label": "Font size",
+          "description": "Font size in points (1–100).",
+          "example": "12",
+          "type": "number",
+          "min": 1,
+          "max": 100,
+          "step": "0.5",
+          "valueType": "number"
+        },
+        {
+          "key": "colors.primary.foreground",
+          "label": "Text color",
+          "description": "Terminal foreground color.",
+          "example": "#dddddd",
+          "type": "color",
+          "valueType": "color"
+        },
+        {
+          "key": "colors.primary.background",
+          "label": "Background color",
+          "description": "Terminal background color.",
+          "example": "#111111",
+          "type": "color",
+          "valueType": "color"
+        },
+        {
+          "key": "window.opacity",
+          "label": "Background opacity",
+          "description": "Opacity from 0 to 1.",
+          "example": "1",
+          "type": "number",
+          "min": 0,
+          "max": 1,
+          "step": "0.05",
+          "valueType": "number"
+        },
+        {
+          "key": "window.dynamic_padding",
+          "label": "Dynamic padding",
+          "description": "Spread extra padding around the terminal.",
+          "example": "false",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        },
+        {
+          "key": "scrolling.history",
+          "label": "Scrollback lines",
+          "description": "Maximum scrollback lines (0–100,000).",
+          "example": "10000",
+          "type": "number",
+          "min": 0,
+          "max": 100000,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "cursor.style.shape",
+          "label": "Cursor shape",
+          "description": "Default cursor shape.",
+          "example": "Block",
+          "choices": [
+            "Block",
+            "Beam",
+            "Underline"
+          ],
+          "valueType": "string"
+        },
+        {
+          "key": "cursor.style.blinking",
+          "label": "Cursor blinking",
+          "description": "Default cursor blinking behavior.",
+          "example": "Off",
+          "choices": [
+            "Never",
+            "Off",
+            "On",
+            "Always"
+          ],
+          "valueType": "string"
+        },
+        {
+          "key": "selection.save_to_clipboard",
+          "label": "Copy selection",
+          "description": "Copy selected text to the primary clipboard.",
+          "example": "false",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        }
+      ],
+      "scanLabel": "Alacritty TOML (likely)",
+      "syntax": "toml"
+    },
+    {
+      "id": "gtk3",
+      "label": "GTK 3 settings",
+      "reference": "https://docs.gtk.org/gtk3/class.Settings.html",
+      "matches": [
+        {
+          "suffix": "/settings.ini",
+          "component": "gtk-3.0"
+        }
+      ],
+      "options": [
+        {
+          "key": "gtk-theme-name",
+          "label": "Application theme",
+          "description": "Name of an installed GTK theme.",
+          "example": "Adwaita",
+          "valueType": "string",
+          "section": "Settings",
+          "allowedChars": "gtk-name"
+        },
+        {
+          "key": "gtk-icon-theme-name",
+          "label": "Icon theme",
+          "description": "Name of an installed icon theme.",
+          "example": "Adwaita",
+          "valueType": "string",
+          "section": "Settings",
+          "allowedChars": "gtk-name"
+        },
+        {
+          "key": "gtk-font-name",
+          "label": "Application font",
+          "description": "Font family and size for GTK applications.",
+          "example": "Sans 10",
+          "valueType": "string",
+          "section": "Settings",
+          "allowedChars": "gtk-name"
+        },
+        {
+          "key": "gtk-cursor-theme-name",
+          "label": "Pointer theme",
+          "description": "Name of an installed cursor theme.",
+          "example": "Adwaita",
+          "valueType": "string",
+          "section": "Settings",
+          "allowedChars": "gtk-name"
+        },
+        {
+          "key": "gtk-application-prefer-dark-theme",
+          "label": "Prefer dark theme",
+          "description": "Prefer a dark theme variant when available.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "string",
+          "section": "Settings"
+        },
+        {
+          "key": "gtk-enable-animations",
+          "label": "Animations",
+          "description": "Enable GTK animations.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "string",
+          "section": "Settings"
+        }
+      ],
+      "scanLabel": "GTK 3 settings (likely)",
+      "syntax": "section",
+      "warning": "Desktop settings managers and applications can override these settings. GTK 4 settings are not covered."
+    },
+    {
+      "id": "git",
+      "label": "Git configuration",
+      "reference": "https://git-scm.com/docs/git-config",
+      "matches": [
+        {
+          "suffix": "/.gitconfig"
+        },
+        {
+          "suffix": "/gitconfig"
+        },
+        {
+          "suffix": "/git/config"
+        },
+        {
+          "suffix": "/.git/config"
+        }
+      ],
+      "options": [
+        {
+          "key": "user.name",
+          "label": "Commit author name",
+          "description": "Name recorded in new commits.",
+          "example": "Your Name",
+          "valueType": "string"
+        },
+        {
+          "key": "user.email",
+          "label": "Commit author email",
+          "description": "Email recorded in new commits; it may be publicly visible.",
+          "example": "you@example.com",
+          "valueType": "string"
+        },
+        {
+          "key": "core.editor",
+          "label": "Commit message editor",
+          "description": "Command Git runs to edit messages. Only enter a trusted command.",
+          "example": "nano",
+          "valueType": "string"
+        },
+        {
+          "key": "init.defaultBranch",
+          "label": "Initial branch name",
+          "description": "Default branch for newly initialized repositories.",
+          "example": "main",
+          "choices": [
+            "main",
+            "master"
+          ],
+          "valueType": "string"
+        },
+        {
+          "key": "pull.rebase",
+          "label": "Pull strategy",
+          "description": "Rebase, merge, or rebase preserving merges when pulling.",
+          "example": "false",
+          "choices": [
+            "false",
+            "true",
+            "merges"
+          ],
+          "valueType": "string"
+        },
+        {
+          "key": "core.autocrlf",
+          "label": "Line-ending conversion",
+          "description": "Control automatic line-ending conversion.",
+          "example": "input",
+          "choices": [
+            "false",
+            "input",
+            "true"
+          ],
+          "valueType": "string"
+        },
+        {
+          "key": "color.ui",
+          "label": "Colored output",
+          "description": "When Git should color its output.",
+          "example": "auto",
+          "choices": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "valueType": "string"
+        }
+      ],
+      "scanLabel": "Git configuration (likely)",
+      "syntax": "git",
+      "warning": "Git reads multiple configuration files and includes; another value can override this one. Editor commands are executed by Git when needed."
+    },
+    {
+      "id": "starship",
+      "label": "Starship prompt",
+      "reference": "https://starship.rs/config/",
+      "matches": [
+        {
+          "suffix": "/starship.toml"
+        }
+      ],
+      "options": [
+        {
+          "key": "add_newline",
+          "label": "Blank line before prompt",
+          "description": "Insert a blank line between prompts.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        },
+        {
+          "key": "follow_symlinks",
+          "label": "Follow directory symlinks",
+          "description": "Follow symlinks while checking directories.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        },
+        {
+          "key": "scan_timeout",
+          "label": "File scan timeout",
+          "description": "File scan timeout in milliseconds (0–60,000).",
+          "example": "30",
+          "type": "number",
+          "min": 0,
+          "max": 60000,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "command_timeout",
+          "label": "Command timeout",
+          "description": "Command timeout in milliseconds (0–60,000).",
+          "example": "500",
+          "type": "number",
+          "min": 0,
+          "max": 60000,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "directory.truncation_length",
+          "label": "Directory depth",
+          "description": "Number of parent directories shown (0–60,000).",
+          "example": "3",
+          "type": "number",
+          "min": 0,
+          "max": 60000,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "directory.truncate_to_repo",
+          "label": "Truncate at repository",
+          "description": "Limit the directory path to the Git repository root.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        },
+        {
+          "key": "git_status.disabled",
+          "label": "Disable Git status",
+          "description": "Hide the Git status module.",
+          "example": "false",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        },
+        {
+          "key": "package.disabled",
+          "label": "Disable package version",
+          "description": "Hide the package version module.",
+          "example": "false",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        }
+      ],
+      "scanLabel": "Starship TOML (likely)",
+      "syntax": "toml"
+    },
+    {
+      "id": "dunst",
+      "label": "Dunst notifications",
+      "reference": "https://dunst-project.org/documentation/",
+      "matches": [
+        {
+          "suffix": "/dunstrc",
+          "component": "dunst"
+        }
+      ],
+      "options": [
+        {
+          "key": "font",
+          "label": "Notification font",
+          "description": "Pango font family and size.",
+          "example": "Sans 10",
+          "valueType": "string",
+          "section": "global",
+          "allowedChars": "font"
+        },
+        {
+          "key": "width",
+          "label": "Notification width",
+          "description": "Fixed width in pixels (0–10,000).",
+          "example": "300",
+          "type": "number",
+          "min": 0,
+          "max": 10000,
+          "step": "1",
+          "valueType": "integer",
+          "section": "global"
+        },
+        {
+          "key": "height",
+          "label": "Notification height",
+          "description": "Fixed height in pixels (0–10,000); behavior varies by version.",
+          "example": "100",
+          "type": "number",
+          "min": 0,
+          "max": 10000,
+          "step": "1",
+          "valueType": "integer",
+          "section": "global"
+        },
+        {
+          "key": "origin",
+          "label": "Screen position",
+          "description": "Where notifications appear on the screen.",
+          "example": "top-right",
+          "choices": [
+            "top-left",
+            "top-center",
+            "top-right",
+            "bottom-left",
+            "bottom-center",
+            "bottom-right",
+            "left-center",
+            "center",
+            "right-center"
+          ],
+          "valueType": "string",
+          "section": "global"
+        },
+        {
+          "key": "notification_limit",
+          "label": "Visible notification limit",
+          "description": "Maximum displayed at once; 0 means no limit.",
+          "example": "20",
+          "type": "number",
+          "min": 0,
+          "max": 10000,
+          "step": "1",
+          "valueType": "integer",
+          "section": "global"
+        },
+        {
+          "key": "transparency",
+          "label": "Transparency",
+          "description": "Transparency from 0 to 100; X11 with a compositor only.",
+          "example": "0",
+          "type": "number",
+          "min": 0,
+          "max": 100,
+          "step": "1",
+          "valueType": "integer",
+          "section": "global"
+        },
+        {
+          "key": "padding",
+          "label": "Vertical padding",
+          "description": "Vertical space around notification content in pixels.",
+          "example": "8",
+          "type": "number",
+          "min": 0,
+          "max": 10000,
+          "step": "1",
+          "valueType": "integer",
+          "section": "global"
+        },
+        {
+          "key": "frame_width",
+          "label": "Frame width",
+          "description": "Border width in pixels; 0 disables it.",
+          "example": "3",
+          "type": "number",
+          "min": 0,
+          "max": 10000,
+          "step": "1",
+          "valueType": "integer",
+          "section": "global"
+        },
+        {
+          "key": "word_wrap",
+          "label": "Wrap notification text",
+          "description": "Wrap long lines of notification text.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "string",
+          "section": "global"
+        },
+        {
+          "key": "progress_bar",
+          "label": "Progress bars",
+          "description": "Show progress bars for notifications with progress hints.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "string",
+          "section": "global"
+        }
+      ],
+      "scanLabel": "Dunst configuration (likely)",
+      "syntax": "section-comment",
+      "warning": "Notification rules and drop-in files can override these settings. Some options depend on Dunst version and display system."
+    },
+    {
+      "id": "helix",
+      "label": "Helix editor",
+      "reference": "https://docs.helix-editor.com/editor.html",
+      "matches": [
+        {
+          "suffix": "/helix/config.toml"
+        },
+        {
+          "suffix": "/.helix/config.toml"
+        }
+      ],
+      "options": [
+        {
+          "key": "editor.line-number",
+          "label": "Line numbers",
+          "description": "Use absolute or relative line numbers.",
+          "example": "absolute",
+          "choices": [
+            "absolute",
+            "relative"
+          ],
+          "valueType": "string"
+        },
+        {
+          "key": "editor.mouse",
+          "label": "Mouse support",
+          "description": "Enable mouse input.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        },
+        {
+          "key": "editor.auto-format",
+          "label": "Format on save",
+          "description": "Automatically format files when saving.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        }
+      ],
+      "scanLabel": "Helix TOML (likely)",
+      "syntax": "toml"
+    },
+    {
+      "id": "yazi",
+      "label": "Yazi file manager",
+      "reference": "https://yazi-rs.github.io/docs/configuration/yazi/",
+      "matches": [
+        {
+          "suffix": "/yazi/yazi.toml"
+        }
+      ],
+      "options": [
+        {
+          "key": "mgr.show_hidden",
+          "label": "Show hidden files",
+          "description": "Display hidden files in the manager.",
+          "example": "false",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        },
+        {
+          "key": "mgr.show_symlink",
+          "label": "Show symlink targets",
+          "description": "Display the target of symbolic links.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        }
+      ],
+      "scanLabel": "Yazi TOML (likely)",
+      "syntax": "toml"
+    },
+    {
+      "id": "atuin",
+      "label": "Atuin shell history",
+      "reference": "https://docs.atuin.sh/main/configuration/config/",
+      "matches": [
+        {
+          "suffix": "/atuin/config.toml"
+        },
+        {
+          "suffix": "/.atuin/config.toml"
+        }
+      ],
+      "options": [
+        {
+          "key": "auto_sync",
+          "label": "Automatic sync",
+          "description": "Sync shell history automatically when logged in.",
+          "example": "false",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        },
+        {
+          "key": "show_preview",
+          "label": "Command preview",
+          "description": "Show a preview of the selected history entry.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        }
+      ],
+      "scanLabel": "Atuin TOML (likely)",
+      "syntax": "toml"
+    },
+    {
+      "id": "rustfmt",
+      "label": "Rustfmt formatting",
+      "reference": "https://rust-lang.github.io/rustfmt/",
+      "matches": [
+        {
+          "suffix": "/rustfmt.toml"
+        },
+        {
+          "suffix": "/.rustfmt.toml"
+        }
+      ],
+      "options": [
+        {
+          "key": "max_width",
+          "label": "Maximum line width",
+          "description": "Maximum formatting width (1–1000).",
+          "example": "100",
+          "type": "number",
+          "min": 1,
+          "max": 1000,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "tab_spaces",
+          "label": "Indent width",
+          "description": "Number of spaces per indentation level (1–1000).",
+          "example": "4",
+          "type": "number",
+          "min": 1,
+          "max": 1000,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "hard_tabs",
+          "label": "Use tabs",
+          "description": "Use tabs instead of spaces for indentation.",
+          "example": "false",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        }
+      ],
+      "scanLabel": "Rustfmt TOML (likely)",
+      "syntax": "toml"
+    },
+    {
+      "id": "cargo",
+      "label": "Cargo configuration",
+      "reference": "https://doc.rust-lang.org/cargo/reference/config.html",
+      "matches": [
+        {
+          "suffix": "/.cargo/config.toml"
+        },
+        {
+          "suffix": "/.cargo/config"
+        }
+      ],
+      "options": [
+        {
+          "key": "net.offline",
+          "label": "Offline mode",
+          "description": "Prevent Cargo from accessing the network.",
+          "example": "false",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "boolean"
+        },
+        {
+          "key": "build.jobs",
+          "label": "Parallel build jobs",
+          "description": "Maximum number of parallel jobs (1–1000).",
+          "example": "4",
+          "type": "number",
+          "min": 1,
+          "max": 1000,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "term.color",
+          "label": "Output color",
+          "description": "When Cargo uses colored output.",
+          "example": "auto",
+          "choices": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "valueType": "string"
+        }
+      ],
+      "scanLabel": "Cargo TOML (likely)",
+      "syntax": "toml"
+    },
+    {
+      "id": "journald",
+      "label": "Systemd journal",
+      "reference": "https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html",
+      "matches": [
+        {
+          "suffix": "/journald.conf"
+        }
+      ],
+      "options": [
+        {
+          "key": "Storage",
+          "label": "Journal storage",
+          "description": "Where system logs are stored; none drops stored logs.",
+          "example": "auto",
+          "choices": [
+            "auto",
+            "persistent",
+            "volatile",
+            "none"
+          ],
+          "valueType": "string",
+          "section": "Journal"
+        },
+        {
+          "key": "Compress",
+          "label": "Compress journal",
+          "description": "Compress large journal entries.",
+          "example": "yes",
+          "choices": [
+            "yes",
+            "no"
+          ],
+          "valueType": "string",
+          "section": "Journal"
+        },
+        {
+          "key": "ForwardToSyslog",
+          "label": "Forward to syslog",
+          "description": "Forward journal messages to syslog.",
+          "example": "no",
+          "choices": [
+            "yes",
+            "no"
+          ],
+          "valueType": "string",
+          "section": "Journal"
+        }
+      ],
+      "scanLabel": "Systemd journal (likely)",
+      "syntax": "section-systemd",
+      "warning": "System services and drop-in files may override these settings. Changes can affect the whole system and may require a service restart."
+    },
+    {
+      "id": "logind",
+      "label": "Systemd login",
+      "reference": "https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html",
+      "matches": [
+        {
+          "suffix": "/logind.conf"
+        }
+      ],
+      "options": [
+        {
+          "key": "HandleLidSwitch",
+          "label": "Lid close action",
+          "description": "Action when the laptop lid is closed.",
+          "example": "suspend",
+          "choices": [
+            "ignore",
+            "suspend",
+            "hibernate",
+            "poweroff",
+            "lock"
+          ],
+          "valueType": "string",
+          "section": "Login"
+        },
+        {
+          "key": "IdleAction",
+          "label": "Idle action",
+          "description": "Action when the system is idle.",
+          "example": "ignore",
+          "choices": [
+            "ignore",
+            "suspend",
+            "hibernate",
+            "poweroff",
+            "lock"
+          ],
+          "valueType": "string",
+          "section": "Login"
+        }
+      ],
+      "scanLabel": "Systemd login (likely)",
+      "syntax": "section-systemd",
+      "warning": "System services and drop-in files may override these settings. Changes can affect the whole system and may require a service restart."
+    },
+    {
+      "id": "resolved",
+      "label": "Systemd DNS resolver",
+      "reference": "https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html",
+      "matches": [
+        {
+          "suffix": "/resolved.conf"
+        }
+      ],
+      "options": [
+        {
+          "key": "DNSSEC",
+          "label": "DNSSEC validation",
+          "description": "Configure DNSSEC validation.",
+          "example": "allow-downgrade",
+          "choices": [
+            "yes",
+            "no",
+            "allow-downgrade"
+          ],
+          "valueType": "string",
+          "section": "Resolve"
+        },
+        {
+          "key": "DNSStubListener",
+          "label": "Local DNS stub",
+          "description": "Configure the local DNS listener.",
+          "example": "yes",
+          "choices": [
+            "yes",
+            "no",
+            "udp",
+            "tcp"
+          ],
+          "valueType": "string",
+          "section": "Resolve"
+        }
+      ],
+      "scanLabel": "Systemd resolver (likely)",
+      "syntax": "section-systemd",
+      "warning": "System services and drop-in files may override these settings. Changes can affect the whole system and may require a service restart."
+    },
+    {
+      "id": "timesyncd",
+      "label": "Systemd time synchronization",
+      "reference": "https://www.freedesktop.org/software/systemd/man/latest/timesyncd.conf.html",
+      "matches": [
+        {
+          "suffix": "/timesyncd.conf"
+        }
+      ],
+      "options": [
+        {
+          "key": "RootDistanceMaxSec",
+          "label": "Maximum root distance",
+          "description": "Maximum acceptable NTP root distance in seconds (1–86400).",
+          "example": "5",
+          "type": "number",
+          "min": 1,
+          "max": 86400,
+          "step": "1",
+          "valueType": "integer",
+          "section": "Time"
+        },
+        {
+          "key": "NTP",
+          "label": "Time servers",
+          "description": "Space-separated hostnames or IP addresses of NTP servers.",
+          "example": "time.example.com",
+          "valueType": "string",
+          "section": "Time",
+          "allowedChars": "host"
+        }
+      ],
+      "scanLabel": "Systemd time sync (likely)",
+      "syntax": "section-systemd",
+      "warning": "System services and drop-in files may override these settings. Changes can affect the whole system and may require a service restart."
+    },
+    {
+      "id": "coredump",
+      "label": "Systemd core dumps",
+      "reference": "https://www.freedesktop.org/software/systemd/man/latest/coredump.conf.html",
+      "matches": [
+        {
+          "suffix": "/coredump.conf"
+        }
+      ],
+      "options": [
+        {
+          "key": "Storage",
+          "label": "Core dump storage",
+          "description": "Where core dumps are stored; none disables storage.",
+          "example": "external",
+          "choices": [
+            "none",
+            "external",
+            "journal"
+          ],
+          "valueType": "string",
+          "section": "Coredump"
+        },
+        {
+          "key": "Compress",
+          "label": "Compress core dumps",
+          "description": "Compress externally stored core dumps.",
+          "example": "yes",
+          "choices": [
+            "yes",
+            "no"
+          ],
+          "valueType": "string",
+          "section": "Coredump"
+        }
+      ],
+      "scanLabel": "Systemd core dumps (likely)",
+      "syntax": "section-systemd",
+      "warning": "System services and drop-in files may override these settings. Changes can affect the whole system and may require a service restart."
+    },
+    {
+      "id": "gtk4",
+      "label": "GTK 4 settings",
+      "reference": "https://docs.gtk.org/gtk4/class.Settings.html",
+      "matches": [
+        {
+          "suffix": "/gtk-4.0/settings.ini"
+        }
+      ],
+      "options": [
+        {
+          "key": "gtk-font-name",
+          "label": "Application font",
+          "description": "Font family and size for GTK applications.",
+          "example": "Sans 10",
+          "valueType": "string",
+          "section": "Settings",
+          "allowedChars": "gtk-name"
+        },
+        {
+          "key": "gtk-cursor-theme-name",
+          "label": "Pointer theme",
+          "description": "Name of an installed cursor theme.",
+          "example": "Adwaita",
+          "valueType": "string",
+          "section": "Settings",
+          "allowedChars": "gtk-name"
+        },
+        {
+          "key": "gtk-enable-animations",
+          "label": "Animations",
+          "description": "Enable GTK animations.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "string",
+          "section": "Settings"
+        }
+      ],
+      "scanLabel": "GTK 4 settings (likely)",
+      "syntax": "section",
+      "warning": "Desktop settings managers and applications can override these settings."
+    },
+    {
+      "id": "foot",
+      "label": "Foot terminal",
+      "reference": "https://man.archlinux.org/man/foot.ini.5",
+      "matches": [
+        {
+          "suffix": "/foot/foot.ini"
+        }
+      ],
+      "options": [
+        {
+          "key": "cursor.style",
+          "label": "Cursor shape",
+          "description": "Default cursor shape.",
+          "example": "block",
+          "choices": [
+            "block",
+            "beam",
+            "underline"
+          ],
+          "valueType": "string",
+          "section": "cursor",
+          "field": "style"
+        },
+        {
+          "key": "cursor.blink",
+          "label": "Cursor blinking",
+          "description": "Enable cursor blinking.",
+          "example": "no",
+          "choices": [
+            "yes",
+            "no"
+          ],
+          "valueType": "string",
+          "section": "cursor",
+          "field": "blink"
+        },
+        {
+          "key": "scrollback.lines",
+          "label": "Scrollback lines",
+          "description": "Number of scrollback lines (0–1,000,000).",
+          "example": "1000",
+          "type": "number",
+          "min": 0,
+          "max": 1000000,
+          "step": "1",
+          "valueType": "integer",
+          "section": "scrollback",
+          "field": "lines"
+        }
+      ],
+      "scanLabel": "Foot configuration (likely)",
+      "syntax": "section"
+    },
+    {
+      "id": "editorconfig",
+      "label": "EditorConfig",
+      "reference": "https://editorconfig.org/",
+      "matches": [
+        {
+          "suffix": "/.editorconfig"
+        }
+      ],
+      "options": [
+        {
+          "key": "indent_style",
+          "label": "Indentation style",
+          "description": "Indent with tabs or spaces in the [*] section.",
+          "example": "space",
+          "choices": [
+            "space",
+            "tab"
+          ],
+          "valueType": "string",
+          "section": "*"
+        },
+        {
+          "key": "indent_size",
+          "label": "Indentation width",
+          "description": "Indentation width in columns (1–16).",
+          "example": "4",
+          "type": "number",
+          "min": 1,
+          "max": 16,
+          "step": "1",
+          "valueType": "integer",
+          "section": "*"
+        },
+        {
+          "key": "end_of_line",
+          "label": "Line endings",
+          "description": "Line endings for matching files.",
+          "example": "lf",
+          "choices": [
+            "lf",
+            "crlf",
+            "cr"
+          ],
+          "valueType": "string",
+          "section": "*"
+        },
+        {
+          "key": "trim_trailing_whitespace",
+          "label": "Trim trailing whitespace",
+          "description": "Remove trailing whitespace on save.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "string",
+          "section": "*"
+        },
+        {
+          "key": "insert_final_newline",
+          "label": "Final newline",
+          "description": "Ensure a final newline when saving.",
+          "example": "true",
+          "choices": [
+            "true",
+            "false"
+          ],
+          "valueType": "string",
+          "section": "*"
+        }
+      ],
+      "scanLabel": "EditorConfig (likely)",
+      "syntax": "section",
+      "warning": "These options edit the [*] section only. Other matching sections and nearer files may override it."
+    },
+    {
+      "id": "mako",
+      "label": "Mako notifications",
+      "reference": "https://man.archlinux.org/man/mako.5",
+      "matches": [
+        {
+          "suffix": "/mako/config"
+        }
+      ],
+      "options": [
+        {
+          "key": "default-timeout",
+          "label": "Notification timeout",
+          "description": "Default timeout in milliseconds; 0 disables it.",
+          "example": "5000",
+          "type": "number",
+          "min": 0,
+          "max": 100000,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "border-size",
+          "label": "Border size",
+          "description": "Notification border width in pixels.",
+          "example": "2",
+          "type": "number",
+          "min": 0,
+          "max": 100000,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "icons",
+          "label": "Notification icons",
+          "description": "Show notification icons.",
+          "example": "1",
+          "choices": [
+            "1",
+            "0"
+          ],
+          "valueType": "string"
+        }
+      ],
+      "scanLabel": "Mako configuration (likely)",
+      "syntax": "mako",
+      "warning": "These options edit global settings only; matching rules can override them."
+    },
+    {
+      "id": "mpv",
+      "label": "MPV media player",
+      "reference": "https://mpv.io/manual/stable/",
+      "matches": [
+        {
+          "suffix": "/mpv/mpv.conf"
+        }
+      ],
+      "options": [
+        {
+          "key": "fullscreen",
+          "label": "Start fullscreen",
+          "description": "Start playback in fullscreen mode.",
+          "example": "no",
+          "choices": [
+            "yes",
+            "no"
+          ],
+          "valueType": "string"
+        },
+        {
+          "key": "keep-open",
+          "label": "Keep window open",
+          "description": "Keep the player open after playback ends.",
+          "example": "no",
+          "choices": [
+            "yes",
+            "no"
+          ],
+          "valueType": "string"
+        },
+        {
+          "key": "volume",
+          "label": "Initial volume",
+          "description": "Initial volume from 0 to 100.",
+          "example": "100",
+          "type": "number",
+          "min": 0,
+          "max": 100,
+          "step": "1",
+          "valueType": "integer"
+        },
+        {
+          "key": "hwdec",
+          "label": "Hardware decoding",
+          "description": "Automatically select hardware decoding or disable it.",
+          "example": "auto",
+          "choices": [
+            "auto",
+            "no"
+          ],
+          "valueType": "string"
+        }
+      ],
+      "scanLabel": "MPV configuration (likely)",
+      "syntax": "mpv"
+    }
+  ],
+  "fileHelp": [
+    {
+      "pattern": "\\/kitty\\/kitty\\.conf$",
+      "app": "kitty",
+      "about": "kitty, a GPU-accelerated terminal emulator.",
+      "what": "Main kitty configuration: fonts, colors, key bindings, window and tab behavior.",
+      "impact": "Affects every new kitty window; reload with ctrl+shift+f5."
+    },
+    {
+      "pattern": "\\/kitty\\/.*\\.conf$",
+      "app": "kitty",
+      "about": "kitty, a GPU-accelerated terminal emulator.",
+      "what": "Additional kitty configuration, usually a theme or an included file.",
+      "impact": "Applies only if included from kitty.conf; changes colors or options of kitty windows."
+    },
+    {
+      "pattern": "\\/alacritty(\\/alacritty)?\\.(toml|yml|yaml)$|\\/\\.alacritty\\.toml$",
+      "app": "Alacritty",
+      "about": "Alacritty, a minimal GPU-accelerated terminal emulator.",
+      "what": "Alacritty configuration: font, colors, window, scrolling and key bindings.",
+      "impact": "Alacritty live-reloads it; invalid TOML makes Alacritty show an error instead of applying it."
+    },
+    {
+      "pattern": "\\/konsole\\/.*\\.profile$",
+      "app": "Konsole",
+      "about": "Konsole, the default terminal of KDE Plasma.",
+      "what": "A Konsole profile: font, color scheme, scrollback and cursor behavior.",
+      "impact": "Affects terminals opened with this profile."
+    },
+    {
+      "pattern": "\\/konsole\\/.*\\.colorscheme$",
+      "app": "Konsole",
+      "about": "Konsole, the default terminal of KDE Plasma.",
+      "what": "A Konsole color scheme.",
+      "impact": "Changes terminal colors in profiles that use it."
+    },
+    {
+      "pattern": "\\/konsolerc$",
+      "app": "Konsole",
+      "about": "Konsole, the default terminal of KDE Plasma.",
+      "what": "General Konsole application settings such as default profile and window layout.",
+      "impact": "Affects Konsole's behavior at next start."
+    },
+    {
+      "pattern": "\\/foot\\/foot\\.ini$",
+      "app": "foot",
+      "about": "foot, a fast Wayland terminal emulator.",
+      "what": "foot configuration: fonts, colors, scrollback and key bindings.",
+      "impact": "Affects new foot windows."
+    },
+    {
+      "pattern": "\\/wezterm(\\/wezterm)?\\.lua$|\\/\\.wezterm\\.lua$",
+      "app": "WezTerm",
+      "about": "WezTerm, a GPU-accelerated terminal emulator configured in Lua.",
+      "what": "WezTerm configuration script.",
+      "impact": "WezTerm reloads it automatically; a Lua error disables the new settings."
+    },
+    {
+      "pattern": "\\/xfce4\\/terminal\\/terminalrc$",
+      "app": "Xfce Terminal",
+      "about": "Xfce Terminal, the default terminal of Xfce.",
+      "what": "Xfce Terminal preferences: font, colors, scrolling.",
+      "impact": "Affects new terminal windows."
+    },
+    {
+      "pattern": "\\/gnome-terminal\\/",
+      "app": "GNOME Terminal",
+      "about": "GNOME Terminal (older GNOME releases).",
+      "what": "GNOME Terminal data; settings normally live in dconf, not files.",
+      "impact": "Editing may have no effect."
+    },
+    {
+      "pattern": "\\/tilix\\/",
+      "app": "Tilix",
+      "about": "Tilix, a tiling terminal emulator for GNOME.",
+      "what": "Tilix data or configuration.",
+      "impact": "Affects Tilix layouts or profiles."
+    },
+    {
+      "pattern": "\\/\\.?bashrc$|\\/etc\\/bash\\.bashrc$|\\/etc\\/bashrc$",
+      "app": "Bash",
+      "about": "Bash, the default login shell on most Linux distributions (Fedora, Ubuntu, Debian).",
+      "what": "Script run for every interactive non-login Bash shell: aliases, prompt, functions, completion.",
+      "impact": "Affects every new terminal; a syntax error can break shell startup (open a shell with `bash --norc` to recover)."
+    },
+    {
+      "pattern": "\\/\\.bash_profile$|\\/\\.bash_login$",
+      "app": "Bash",
+      "about": "Bash, the default login shell on most Linux distributions (Fedora, Ubuntu, Debian).",
+      "what": "Script run for Bash login shells (often just sources .bashrc).",
+      "impact": "Affects login sessions such as SSH or a text console; errors can break login shells."
+    },
+    {
+      "pattern": "\\/\\.bash_logout$",
+      "app": "Bash",
+      "about": "Bash, the default login shell on most Linux distributions (Fedora, Ubuntu, Debian).",
+      "what": "Script run when a Bash login shell exits.",
+      "impact": "Only runs on logout; low impact."
+    },
+    {
+      "pattern": "\\/\\.bash_aliases$",
+      "app": "Bash",
+      "about": "Bash, the default login shell on most Linux distributions (Fedora, Ubuntu, Debian).",
+      "what": "Alias definitions loaded by .bashrc on Debian and Ubuntu.",
+      "impact": "Changes the shortcuts available in new Bash terminals."
+    },
+    {
+      "pattern": "\\/\\.bash_history$|\\/\\.zsh_history$|\\/fish_history$",
+      "app": "Shell",
+      "about": "Your interactive shell.",
+      "what": "Command history, not a configuration file.",
+      "impact": "Editing only alters recorded history, and may contain sensitive commands."
+    },
+    {
+      "pattern": "\\/\\.profile$|\\/etc\\/profile$",
+      "app": "POSIX shell login",
+      "about": "The login shell (sh/Bash/Dash) and many desktop sessions.",
+      "what": "Login script that sets environment variables and PATH.",
+      "impact": "Affects login sessions and often the whole desktop session's environment; mistakes can break logins."
+    },
+    {
+      "pattern": "\\/etc\\/profile\\.d\\/.*$",
+      "app": "POSIX shell login",
+      "about": "The login shell and system-wide environment setup.",
+      "what": "Snippet sourced by /etc/profile for all users: environment variables, PATH or app-specific setup.",
+      "impact": "System-wide: affects every user's login shells."
+    },
+    {
+      "pattern": "\\/\\.zshrc$|\\/etc\\/zsh\\/zshrc$|\\/etc\\/zshrc$",
+      "app": "Zsh",
+      "about": "Zsh, an interactive shell with advanced completion; default on some distributions and popular via Oh My Zsh.",
+      "what": "Script run for interactive Zsh shells: prompt, aliases, plugins, completion.",
+      "impact": "Affects every new Zsh terminal; an error can break shell startup."
+    },
+    {
+      "pattern": "\\/\\.zshenv$|\\/\\.zprofile$|\\/\\.zlogin$|\\/\\.zlogout$",
+      "app": "Zsh",
+      "about": "Zsh, an interactive shell with advanced completion; default on some distributions and popular via Oh My Zsh.",
+      "what": "Zsh startup script (environment, login or logout stage).",
+      "impact": "Affects Zsh sessions; .zshenv runs even for non-interactive shells, so mistakes can break scripts."
+    },
+    {
+      "pattern": "\\/fish\\/config\\.fish$",
+      "app": "fish",
+      "about": "fish, a user-friendly interactive shell.",
+      "what": "fish startup script: abbreviations, environment and prompt.",
+      "impact": "Affects every new fish shell."
+    },
+    {
+      "pattern": "\\/fish\\/.*\\.fish$",
+      "app": "fish",
+      "about": "fish, a user-friendly interactive shell.",
+      "what": "fish function, completion or config snippet.",
+      "impact": "Loaded automatically by fish when used."
+    },
+    {
+      "pattern": "\\/nushell\\/.*\\.nu$",
+      "app": "Nushell",
+      "about": "Nushell, a structured-data shell.",
+      "what": "Nushell configuration or environment script.",
+      "impact": "Affects new Nushell sessions."
+    },
+    {
+      "pattern": "\\/starship\\.toml$",
+      "app": "Starship",
+      "about": "Starship, a cross-shell prompt.",
+      "what": "Starship prompt modules and appearance.",
+      "impact": "Changes the prompt of every shell that loads Starship, from the next prompt."
+    },
+    {
+      "pattern": "\\/\\.inputrc$|\\/etc\\/inputrc$",
+      "app": "Readline",
+      "about": "GNU Readline, the line editor used by Bash and many CLI tools.",
+      "what": "Key bindings and behavior of the command-line editor.",
+      "impact": "Affects editing in Bash, Python REPL, psql and other Readline programs."
+    },
+    {
+      "pattern": "\\/\\.dircolors$",
+      "app": "GNU coreutils",
+      "about": "ls and related core utilities.",
+      "what": "Color scheme used by `ls --color`.",
+      "impact": "Changes file listing colors in new shells."
+    },
+    {
+      "pattern": "\\/atuin\\/config\\.toml$",
+      "app": "Atuin",
+      "about": "Atuin, a searchable shell history tool.",
+      "what": "Atuin settings: search mode, sync and filtering.",
+      "impact": "Changes how history is searched and synced."
+    },
+    {
+      "pattern": "\\/\\.vimrc$|\\/\\.vim\\/vimrc$|\\/etc\\/vimrc$|\\/etc\\/vim\\/vimrc$",
+      "app": "Vim",
+      "about": "Vim, the classic modal text editor preinstalled on most distributions.",
+      "what": "Vim script with options, mappings and plugins.",
+      "impact": "Changes Vim at next start; errors are shown at startup."
+    },
+    {
+      "pattern": "\\/nvim\\/init\\.(lua|vim)$",
+      "app": "Neovim",
+      "about": "Neovim, a modern Vim-based editor.",
+      "what": "Neovim entry-point configuration.",
+      "impact": "Affects every Neovim start; errors can disable plugins."
+    },
+    {
+      "pattern": "\\/nvim\\/.*\\.(lua|vim)$",
+      "app": "Neovim",
+      "about": "Neovim, a modern Vim-based editor.",
+      "what": "Neovim configuration module or plugin setup.",
+      "impact": "Loaded from init.lua; affects Neovim at next start."
+    },
+    {
+      "pattern": "\\/\\.nanorc$|\\/nano\\/nanorc$|\\/etc\\/nanorc$",
+      "app": "GNU nano",
+      "about": "nano, the default terminal editor on Debian, Ubuntu and Fedora.",
+      "what": "nano options such as syntax highlighting, tab size and key bindings.",
+      "impact": "Affects nano at next start."
+    },
+    {
+      "pattern": "\\/helix\\/config\\.toml$|\\/\\.helix\\/config\\.toml$",
+      "app": "Helix",
+      "about": "Helix, a modal terminal editor.",
+      "what": "Helix editor settings and key bindings.",
+      "impact": "Affects Helix at next start."
+    },
+    {
+      "pattern": "\\/helix\\/languages\\.toml$",
+      "app": "Helix",
+      "about": "Helix, a modal terminal editor.",
+      "what": "Per-language settings and language servers.",
+      "impact": "Changes language support in Helix."
+    },
+    {
+      "pattern": "\\/Code(\\s-\\sOSS)?\\/User\\/settings\\.json$|\\/VSCodium\\/User\\/settings\\.json$",
+      "app": "VS Code",
+      "about": "Visual Studio Code or VSCodium, a code editor.",
+      "what": "User settings (JSON with comments allowed).",
+      "impact": "Applies immediately to every VS Code window."
+    },
+    {
+      "pattern": "\\/Code(\\s-\\sOSS)?\\/User\\/keybindings\\.json$",
+      "app": "VS Code",
+      "about": "Visual Studio Code or VSCodium, a code editor.",
+      "what": "Custom key bindings.",
+      "impact": "Applies immediately; can override default shortcuts."
+    },
+    {
+      "pattern": "\\/\\.emacs$|\\/\\.emacs\\.d\\/init\\.el$|\\/emacs\\/init\\.el$",
+      "app": "Emacs",
+      "about": "GNU Emacs, an extensible editor.",
+      "what": "Emacs Lisp startup file.",
+      "impact": "Affects every Emacs start; errors can interrupt startup."
+    },
+    {
+      "pattern": "\\/\\.editorconfig$",
+      "app": "EditorConfig",
+      "about": "EditorConfig, supported by most editors and IDEs.",
+      "what": "Per-project coding style rules: indentation, line endings, charset.",
+      "impact": "Affects how editors format files in this directory tree."
+    },
+    {
+      "pattern": "\\/\\.gitconfig$|\\/etc\\/gitconfig$|\\/git\\/config$|\\/\\.git\\/config$",
+      "app": "Git",
+      "about": "Git, the version control system.",
+      "what": "Git settings: identity, aliases, editor, merge and push behavior (or repository settings for .git/config).",
+      "impact": "A wrong identity changes commit authorship; some settings run external commands."
+    },
+    {
+      "pattern": "\\/\\.gitignore$|\\/git\\/ignore$|\\/\\.gitignore_global$",
+      "app": "Git",
+      "about": "Git, the version control system.",
+      "what": "Patterns of files Git should not track.",
+      "impact": "Changes which files appear as untracked."
+    },
+    {
+      "pattern": "\\/\\.gitattributes$",
+      "app": "Git",
+      "about": "Git, the version control system.",
+      "what": "Per-path attributes such as line endings and diff drivers.",
+      "impact": "Affects how Git handles matching files."
+    },
+    {
+      "pattern": "\\/gh\\/config\\.yml$",
+      "app": "GitHub CLI",
+      "about": "gh, the GitHub command-line client.",
+      "what": "gh preferences: editor, protocol, aliases.",
+      "impact": "Affects gh behavior."
+    },
+    {
+      "pattern": "\\/gh\\/hosts\\.yml$",
+      "app": "GitHub CLI",
+      "about": "gh, the GitHub command-line client.",
+      "what": "Authenticated hosts and tokens.",
+      "impact": "Contains credentials; changes can log you out."
+    },
+    {
+      "pattern": "\\/\\.cargo\\/config(\\.toml)?$",
+      "app": "Cargo",
+      "about": "Cargo, the Rust package manager.",
+      "what": "Cargo settings: registries, build flags, aliases.",
+      "impact": "Affects all Rust builds for this user."
+    },
+    {
+      "pattern": "\\/rustfmt\\.toml$|\\/\\.rustfmt\\.toml$",
+      "app": "rustfmt",
+      "about": "rustfmt, the Rust code formatter.",
+      "what": "Formatting rules.",
+      "impact": "Changes how `cargo fmt` formats code."
+    },
+    {
+      "pattern": "\\/pip\\/pip\\.conf$|\\/\\.pip\\/pip\\.conf$|\\/etc\\/pip\\.conf$",
+      "app": "pip",
+      "about": "pip, the Python package installer.",
+      "what": "pip settings: index URLs, trusted hosts.",
+      "impact": "Changes where Python packages are downloaded from."
+    },
+    {
+      "pattern": "\\/\\.npmrc$|\\/etc\\/npmrc$",
+      "app": "npm",
+      "about": "npm, the Node.js package manager.",
+      "what": "npm settings: registry, prefix and auth tokens.",
+      "impact": "May contain auth tokens; affects package installs."
+    },
+    {
+      "pattern": "\\/docker\\/daemon\\.json$",
+      "app": "Docker",
+      "about": "Docker, a container engine.",
+      "what": "Docker daemon settings: storage, registries, logging.",
+      "impact": "System-wide; applies after the Docker daemon restarts."
+    },
+    {
+      "pattern": "\\/\\.docker\\/config\\.json$",
+      "app": "Docker",
+      "about": "Docker, a container engine.",
+      "what": "Docker client settings and registry credentials.",
+      "impact": "May contain credentials; affects the docker CLI."
+    },
+    {
+      "pattern": "\\/containers\\/(storage|containers|registries)\\.conf$|\\/containers\\/policy\\.json$",
+      "app": "Podman",
+      "about": "Podman, the default container engine on Fedora/RHEL.",
+      "what": "Podman or container library settings (storage, registries, policy).",
+      "impact": "Affects how containers and images are stored or pulled."
+    },
+    {
+      "pattern": "\\/\\.ssh\\/config$|\\/etc\\/ssh\\/ssh_config(\\.d\\/.*)?$",
+      "app": "OpenSSH client",
+      "about": "OpenSSH, the standard secure remote-login tool preinstalled on most distributions.",
+      "what": "SSH client settings: hosts, users, keys and jump hosts.",
+      "impact": "Affects every ssh, scp and sftp connection that matches."
+    },
+    {
+      "pattern": "\\/etc\\/ssh\\/sshd_config(\\.d\\/.*)?$",
+      "app": "OpenSSH server",
+      "about": "OpenSSH, the standard secure remote-login tool preinstalled on most distributions.",
+      "what": "SSH server settings: allowed users, authentication methods, ports.",
+      "impact": "System-wide; wrong values can lock you out of remote access after sshd reloads."
+    },
+    {
+      "pattern": "\\/\\.ssh\\/authorized_keys$",
+      "app": "OpenSSH",
+      "about": "OpenSSH, the standard secure remote-login tool preinstalled on most distributions.",
+      "what": "Public keys allowed to log in to this account.",
+      "impact": "Adding a key grants access; removing one revokes it."
+    },
+    {
+      "pattern": "\\/\\.ssh\\/known_hosts$",
+      "app": "OpenSSH",
+      "about": "OpenSSH, the standard secure remote-login tool preinstalled on most distributions.",
+      "what": "Host keys of servers you have connected to.",
+      "impact": "Removing an entry makes ssh ask to trust that server again."
+    },
+    {
+      "pattern": "\\/\\.gnupg\\/gpg\\.conf$|\\/gpg-agent\\.conf$",
+      "app": "GnuPG",
+      "about": "GnuPG, encryption and signing tool.",
+      "what": "GnuPG or agent settings.",
+      "impact": "Affects key handling and signing."
+    },
+    {
+      "pattern": "\\/tmux(\\/tmux)?\\.conf$|\\/\\.tmux\\.conf$",
+      "app": "tmux",
+      "about": "tmux, a terminal multiplexer.",
+      "what": "tmux options, key bindings and status bar.",
+      "impact": "Applies to new tmux servers or when sourced."
+    },
+    {
+      "pattern": "\\/screenrc$|\\/\\.screenrc$",
+      "app": "GNU Screen",
+      "about": "GNU Screen, a terminal multiplexer.",
+      "what": "Screen options and key bindings.",
+      "impact": "Affects new Screen sessions."
+    },
+    {
+      "pattern": "\\/\\.curlrc$",
+      "app": "curl",
+      "about": "curl, the command-line HTTP client.",
+      "what": "Default curl options.",
+      "impact": "Applies to every curl invocation."
+    },
+    {
+      "pattern": "\\/\\.wgetrc$|\\/etc\\/wgetrc$",
+      "app": "wget",
+      "about": "wget, a file downloader.",
+      "what": "Default wget options.",
+      "impact": "Applies to every wget run."
+    },
+    {
+      "pattern": "\\/htop\\/htoprc$",
+      "app": "htop",
+      "about": "htop, an interactive process viewer.",
+      "what": "Displayed columns, meters and sorting.",
+      "impact": "Changes htop's layout; htop rewrites this file on exit."
+    },
+    {
+      "pattern": "\\/btop\\/btop\\.conf$",
+      "app": "btop",
+      "about": "btop, a resource monitor.",
+      "what": "btop theme, layout and update rate.",
+      "impact": "Affects btop at next start."
+    },
+    {
+      "pattern": "\\/ranger\\/rc\\.conf$",
+      "app": "ranger",
+      "about": "ranger, a terminal file manager.",
+      "what": "Key bindings and options.",
+      "impact": "Affects ranger at next start."
+    },
+    {
+      "pattern": "\\/yazi\\/yazi\\.toml$",
+      "app": "Yazi",
+      "about": "Yazi, a terminal file manager.",
+      "what": "Yazi behavior and openers.",
+      "impact": "Affects Yazi at next start."
+    },
+    {
+      "pattern": "\\/mpv\\/mpv\\.conf$|\\/etc\\/mpv\\/mpv\\.conf$",
+      "app": "mpv",
+      "about": "mpv, a media player.",
+      "what": "Default player options: video output, audio, subtitles.",
+      "impact": "Applies to every mpv playback."
+    },
+    {
+      "pattern": "\\/mpv\\/input\\.conf$",
+      "app": "mpv",
+      "about": "mpv, a media player.",
+      "what": "Key bindings.",
+      "impact": "Changes mpv's keyboard shortcuts."
+    },
+    {
+      "pattern": "\\/vlc\\/vlcrc$",
+      "app": "VLC",
+      "about": "VLC media player.",
+      "what": "VLC preferences.",
+      "impact": "Affects VLC at next start; VLC rewrites this file on exit."
+    },
+    {
+      "pattern": "\\/gtk-[34]\\.0\\/settings\\.ini$",
+      "app": "GTK",
+      "about": "GTK, the toolkit behind GNOME and many Linux apps.",
+      "what": "GTK appearance: theme, icons, font, cursor.",
+      "impact": "Changes GTK apps at next start; desktop settings daemons may override."
+    },
+    {
+      "pattern": "\\/gtk-[34]\\.0\\/gtk\\.css$",
+      "app": "GTK",
+      "about": "GTK, the toolkit behind GNOME and many Linux apps.",
+      "what": "Custom CSS applied to GTK apps.",
+      "impact": "Can restyle every GTK application; bad CSS may break layouts."
+    },
+    {
+      "pattern": "\\/gtk-[34]\\.0\\/bookmarks$",
+      "app": "GTK file chooser",
+      "about": "GNOME, the default desktop on Fedora Workstation, Ubuntu and Debian.",
+      "what": "Sidebar bookmarks of GTK file dialogs and Nautilus.",
+      "impact": "Adds or removes bookmarked folders."
+    },
+    {
+      "pattern": "\\/\\.gtkrc-2\\.0$",
+      "app": "GTK 2",
+      "about": "GTK 2 legacy applications.",
+      "what": "Theme and font for GTK 2 applications.",
+      "impact": "Affects old GTK 2 apps at next start."
+    },
+    {
+      "pattern": "\\/qt[56]ct\\/qt[56]ct\\.conf$",
+      "app": "Qt",
+      "about": "Qt, the toolkit behind KDE and many apps; qt5ct/qt6ct configure Qt outside KDE.",
+      "what": "Qt style, fonts and icon theme.",
+      "impact": "Affects Qt apps at next start."
+    },
+    {
+      "pattern": "\\/kdeglobals$",
+      "app": "KDE Plasma",
+      "about": "KDE Plasma, the default desktop on Kubuntu, KDE Neon and Fedora KDE; its apps store settings in INI-style files.",
+      "what": "Global KDE settings: color scheme, fonts, icon theme, widget style.",
+      "impact": "Changes the look of all KDE applications."
+    },
+    {
+      "pattern": "\\/kwinrc$",
+      "app": "KWin",
+      "about": "KDE Plasma, the default desktop on Kubuntu, KDE Neon and Fedora KDE; its apps store settings in INI-style files.",
+      "what": "KWin window manager settings: effects, tiling, window behavior.",
+      "impact": "Applies after KWin reconfigures or on next login."
+    },
+    {
+      "pattern": "\\/(plasma-org\\.kde\\.plasma\\.desktop-appletsrc|plasmarc|plasmashellrc)$",
+      "app": "Plasma Shell",
+      "about": "KDE Plasma, the default desktop on Kubuntu, KDE Neon and Fedora KDE; its apps store settings in INI-style files.",
+      "what": "Layout of panels and widgets, or Plasma theme choices.",
+      "impact": "Wrong edits can reset or break the desktop layout."
+    },
+    {
+      "pattern": "\\/kglobalshortcutsrc$",
+      "app": "KDE Plasma",
+      "about": "KDE Plasma, the default desktop on Kubuntu, KDE Neon and Fedora KDE; its apps store settings in INI-style files.",
+      "what": "Global keyboard shortcuts.",
+      "impact": "Changes system-wide shortcuts."
+    },
+    {
+      "pattern": "\\/(kcminputrc|kxkbrc)$",
+      "app": "KDE Plasma",
+      "about": "KDE Plasma, the default desktop on Kubuntu, KDE Neon and Fedora KDE; its apps store settings in INI-style files.",
+      "what": "Input settings: mouse, touchpad or keyboard layout.",
+      "impact": "Changes input behavior for your session."
+    },
+    {
+      "pattern": "\\/(dolphinrc|kate.*rc|kwriterc|okularrc|krunnerrc|baloofilerc|klipperrc|ksplashrc|kscreenlockerrc)$",
+      "app": "KDE app",
+      "about": "KDE Plasma, the default desktop on Kubuntu, KDE Neon and Fedora KDE; its apps store settings in INI-style files.",
+      "what": "Settings for a KDE application or service.",
+      "impact": "Affects that application at next start; KDE apps may rewrite the file on exit."
+    },
+    {
+      "pattern": "\\/xfce4\\/.*\\.xml$",
+      "app": "Xfce",
+      "about": "Xfce, a lightweight desktop environment.",
+      "what": "Xfce settings stored as XML (xfconf channel).",
+      "impact": "Edit while the session is stopped; xfconfd overwrites live changes."
+    },
+    {
+      "pattern": "\\/(openbox|i3|sway|hypr|waybar|rofi|wofi|polybar|picom|mako|dunst|alacritty|eww|swaylock|swayidle|niri|river|wlogout)\\/",
+      "app": "Desktop component",
+      "about": "A window manager, bar or helper used on tiling/minimal desktops.",
+      "what": "Configuration of a window manager or desktop helper.",
+      "impact": "Applies after reloading that program."
+    },
+    {
+      "pattern": "\\/i3\\/config$|\\/\\.i3\\/config$",
+      "app": "i3",
+      "about": "i3, a tiling window manager.",
+      "what": "Key bindings, layout rules and startup programs.",
+      "impact": "Applies on i3 reload (mod+shift+c); mistakes can leave you without key bindings."
+    },
+    {
+      "pattern": "\\/sway\\/config$",
+      "app": "Sway",
+      "about": "Sway, an i3-compatible Wayland compositor.",
+      "what": "Key bindings, outputs, inputs and startup programs.",
+      "impact": "Applies on `swaymsg reload`; errors can disable inputs or outputs."
+    },
+    {
+      "pattern": "\\/hypr\\/hyprland\\.conf$",
+      "app": "Hyprland",
+      "about": "Hyprland, a Wayland compositor.",
+      "what": "Monitors, key bindings, animations and rules.",
+      "impact": "Applies on reload; errors show an on-screen warning."
+    },
+    {
+      "pattern": "\\/waybar\\/(config|config\\.jsonc?)$",
+      "app": "Waybar",
+      "about": "Waybar, a status bar for Wayland compositors.",
+      "what": "Bar modules and layout.",
+      "impact": "Applies after Waybar restarts."
+    },
+    {
+      "pattern": "\\/waybar\\/style\\.css$",
+      "app": "Waybar",
+      "about": "Waybar, a status bar for Wayland compositors.",
+      "what": "Bar styling in CSS.",
+      "impact": "Applies after Waybar restarts."
+    },
+    {
+      "pattern": "\\/rofi\\/config\\.rasi$|\\/wofi\\/config$",
+      "app": "Launcher",
+      "about": "rofi/wofi, application launchers.",
+      "what": "Launcher options and theme.",
+      "impact": "Affects the launcher at next start."
+    },
+    {
+      "pattern": "\\/picom(\\/picom)?\\.conf$",
+      "app": "picom",
+      "about": "picom, an X11 compositor.",
+      "what": "Shadows, transparency, blur and vsync.",
+      "impact": "Applies after picom restarts."
+    },
+    {
+      "pattern": "\\/dunst\\/dunstrc$",
+      "app": "dunst",
+      "about": "dunst, a lightweight notification daemon.",
+      "what": "Notification appearance, position and rules.",
+      "impact": "Applies after dunst restarts."
+    },
+    {
+      "pattern": "\\/mako\\/config$",
+      "app": "mako",
+      "about": "mako, a Wayland notification daemon.",
+      "what": "Notification appearance and rules.",
+      "impact": "Applies after `makoctl reload`."
+    },
+    {
+      "pattern": "\\/\\.Xresources$|\\/\\.Xdefaults$",
+      "app": "X11 resources",
+      "about": "X11 resource database, read by xterm, urxvt and others.",
+      "what": "Fonts, colors and options for X11 programs.",
+      "impact": "Applies after `xrdb` reload or next login."
+    },
+    {
+      "pattern": "\\/\\.xinitrc$|\\/\\.xprofile$|\\/\\.xsession$",
+      "app": "X11 session",
+      "about": "X11 startup scripts.",
+      "what": "Programs and settings started when an X session begins.",
+      "impact": "Errors can prevent the X session from starting."
+    },
+    {
+      "pattern": "\\/\\.Xmodmap$|\\/\\.xkb\\/",
+      "app": "X11 keyboard",
+      "about": "X11 keyboard mapping.",
+      "what": "Custom key mappings.",
+      "impact": "Changes keyboard behavior in X11 sessions."
+    },
+    {
+      "pattern": "\\/mimeapps\\.list$",
+      "app": "XDG MIME",
+      "about": "The freedesktop.org desktop standard used by all desktops.",
+      "what": "Default applications for file types and links.",
+      "impact": "Changes which app opens files and URLs."
+    },
+    {
+      "pattern": "\\/user-dirs\\.(dirs|conf)$",
+      "app": "XDG user dirs",
+      "about": "The freedesktop.org desktop standard.",
+      "what": "Locations of Documents, Downloads, Pictures and similar folders.",
+      "impact": "Changes where apps save by default."
+    },
+    {
+      "pattern": "\\/autostart\\/.*\\.desktop$",
+      "app": "XDG autostart",
+      "about": "The freedesktop.org desktop standard.",
+      "what": "Program started automatically at login.",
+      "impact": "Edits or removal change what starts at login."
+    },
+    {
+      "pattern": "\\/applications\\/.*\\.desktop$",
+      "app": "Desktop entry",
+      "about": "The freedesktop.org desktop standard.",
+      "what": "Application launcher entry (name, command, icon).",
+      "impact": "Changes the app menu entry."
+    },
+    {
+      "pattern": "\\/\\.config\\/environment\\.d\\/.*\\.conf$",
+      "app": "systemd user environment",
+      "about": "systemd, the init system and service manager used by Fedora, Ubuntu, Debian, Arch and openSUSE.",
+      "what": "Environment variables for the user session.",
+      "impact": "Applies to all programs started in the next login session."
+    },
+    {
+      "pattern": "\\/dconf\\/",
+      "app": "dconf",
+      "about": "GNOME, the default desktop on Fedora Workstation, Ubuntu and Debian.",
+      "what": "GNOME settings database or profile.",
+      "impact": "Usually binary; use gsettings/dconf instead of editing."
+    },
+    {
+      "pattern": "\\/pulse\\/(client|daemon)\\.conf$|\\/default\\.pa$|\\/system\\.pa$",
+      "app": "PulseAudio",
+      "about": "PulseAudio, the sound server on older/many distributions.",
+      "what": "Audio server settings and modules.",
+      "impact": "Applies after the sound server restarts."
+    },
+    {
+      "pattern": "\\/(pipewire|wireplumber)\\/.*\\.conf(\\.d\\/.*)?$",
+      "app": "PipeWire",
+      "about": "PipeWire, the default audio/video server on current Fedora and Ubuntu.",
+      "what": "Audio/video routing and quality settings.",
+      "impact": "Applies after PipeWire restarts; can affect sound."
+    },
+    {
+      "pattern": "\\/(journald|logind|resolved|timesyncd|coredump|system|user|networkd|homed|oomd)\\.conf$|\\/systemd\\/.*\\.conf$",
+      "app": "systemd",
+      "about": "systemd, the init system and service manager used by Fedora, Ubuntu, Debian, Arch and openSUSE.",
+      "what": "Settings for a systemd component (journal, login, DNS resolver, time sync, defaults).",
+      "impact": "System-wide; applies after the service or systemd restarts."
+    },
+    {
+      "pattern": "\\/systemd\\/.*\\.(service|socket|timer|mount|path|target)$",
+      "app": "systemd unit",
+      "about": "systemd, the init system and service manager used by Fedora, Ubuntu, Debian, Arch and openSUSE.",
+      "what": "A unit that defines a service, timer, mount or socket.",
+      "impact": "Changes how that service starts; run `systemctl daemon-reload` afterward."
+    },
+    {
+      "pattern": "\\/etc\\/fstab$",
+      "app": "fstab",
+      "about": "The Linux boot process.",
+      "what": "File systems mounted at boot.",
+      "impact": "Errors can prevent the system from booting."
+    },
+    {
+      "pattern": "\\/etc\\/hosts$",
+      "app": "hosts",
+      "about": "The system name resolver.",
+      "what": "Static host name to IP address map.",
+      "impact": "Changes name resolution immediately, before DNS."
+    },
+    {
+      "pattern": "\\/etc\\/hostname$|\\/etc\\/machine-id$",
+      "app": "System identity",
+      "about": "The Linux system.",
+      "what": "Machine host name or ID.",
+      "impact": "Changes how the machine identifies itself."
+    },
+    {
+      "pattern": "\\/etc\\/resolv\\.conf$|\\/etc\\/nsswitch\\.conf$",
+      "app": "Name resolution",
+      "about": "The system resolver (glibc/systemd-resolved).",
+      "what": "DNS servers or name lookup order.",
+      "impact": "Wrong values break networking; often auto-generated."
+    },
+    {
+      "pattern": "\\/etc\\/environment$",
+      "app": "System environment",
+      "about": "PAM and the login system.",
+      "what": "System-wide environment variables.",
+      "impact": "Applies to all users at next login."
+    },
+    {
+      "pattern": "\\/etc\\/default\\/grub$|\\/etc\\/grub\\.d\\/|\\/grub\\.cfg$",
+      "app": "GRUB",
+      "about": "GRUB, the common bootloader.",
+      "what": "Bootloader menu and kernel parameters.",
+      "impact": "Requires regenerating grub.cfg; mistakes can prevent booting."
+    },
+    {
+      "pattern": "\\/etc\\/sudoers(\\.d\\/.*)?$",
+      "app": "sudo",
+      "about": "sudo, privilege escalation.",
+      "what": "Who may run which commands as root.",
+      "impact": "Syntax errors can lock out administrator access; use visudo."
+    },
+    {
+      "pattern": "\\/etc\\/(passwd|group|shadow|gshadow)$",
+      "app": "User accounts",
+      "about": "The Linux account system.",
+      "what": "User or group database.",
+      "impact": "Critical; direct edits can lock accounts. Use user management tools."
+    },
+    {
+      "pattern": "\\/etc\\/(sysctl\\.conf|sysctl\\.d\\/.*\\.conf)$",
+      "app": "sysctl",
+      "about": "The Linux kernel.",
+      "what": "Kernel runtime parameters (network, memory, security).",
+      "impact": "System-wide; applies at boot or with `sysctl --system`."
+    },
+    {
+      "pattern": "\\/etc\\/(modprobe\\.d|modules-load\\.d)\\/.*\\.conf$",
+      "app": "Kernel modules",
+      "about": "The Linux kernel.",
+      "what": "Kernel module options or blacklist.",
+      "impact": "Affects hardware drivers at next boot."
+    },
+    {
+      "pattern": "\\/etc\\/(security\\/limits\\.conf|security\\/limits\\.d\\/.*)$",
+      "app": "PAM limits",
+      "about": "PAM, the login/authentication framework.",
+      "what": "Resource limits for users.",
+      "impact": "Affects limits for new sessions."
+    },
+    {
+      "pattern": "\\/etc\\/pam\\.d\\/",
+      "app": "PAM",
+      "about": "PAM, the authentication framework.",
+      "what": "Authentication rules for a service.",
+      "impact": "Mistakes can prevent all logins; keep a root shell open."
+    },
+    {
+      "pattern": "\\/etc\\/(dnf\\/dnf\\.conf|yum\\.conf)$|\\/etc\\/yum\\.repos\\.d\\/.*\\.repo$",
+      "app": "DNF",
+      "about": "DNF, the Fedora/RHEL package manager.",
+      "what": "Package manager settings or repository definitions.",
+      "impact": "Changes where and how packages are installed."
+    },
+    {
+      "pattern": "\\/etc\\/apt\\/(apt\\.conf|sources\\.list|apt\\.conf\\.d\\/.*|sources\\.list\\.d\\/.*)$",
+      "app": "APT",
+      "about": "APT, the Debian/Ubuntu package manager.",
+      "what": "Package manager settings or repository sources.",
+      "impact": "Changes where and how packages are installed or updated."
+    },
+    {
+      "pattern": "\\/etc\\/pacman\\.conf$|\\/etc\\/makepkg\\.conf$",
+      "app": "pacman",
+      "about": "pacman, the Arch Linux package manager.",
+      "what": "Package manager or build settings.",
+      "impact": "Affects package installs and repositories."
+    },
+    {
+      "pattern": "\\/etc\\/NetworkManager\\/.*\\.(conf|nmconnection)$",
+      "app": "NetworkManager",
+      "about": "NetworkManager, the default network manager on most desktops.",
+      "what": "Network manager settings or a saved connection (may include Wi-Fi passwords).",
+      "impact": "Affects connectivity; applies after reload."
+    },
+    {
+      "pattern": "\\/etc\\/(cups\\/cupsd\\.conf|cups\\/printers\\.conf)$",
+      "app": "CUPS",
+      "about": "CUPS, the printing system.",
+      "what": "Print server or printer definitions.",
+      "impact": "Affects printing."
+    },
+    {
+      "pattern": "\\/etc\\/(samba\\/smb\\.conf)$",
+      "app": "Samba",
+      "about": "Samba, Windows file sharing.",
+      "what": "Network shares and server settings.",
+      "impact": "Affects file sharing; applies on reload."
+    },
+    {
+      "pattern": "\\/etc\\/(nginx\\/.*\\.conf|nginx\\/conf\\.d\\/.*)$",
+      "app": "nginx",
+      "about": "nginx, a web server.",
+      "what": "Web server configuration.",
+      "impact": "A bad config prevents reload; test with `nginx -t`."
+    },
+    {
+      "pattern": "\\/etc\\/(apache2|httpd)\\/.*\\.conf$",
+      "app": "Apache",
+      "about": "Apache HTTP Server.",
+      "what": "Web server configuration.",
+      "impact": "Check with `apachectl configtest`."
+    },
+    {
+      "pattern": "\\/etc\\/(firewalld\\/.*\\.xml)$",
+      "app": "firewalld",
+      "about": "firewalld, the Fedora/RHEL firewall.",
+      "what": "Firewall zone or service definition.",
+      "impact": "Changes network exposure."
+    },
+    {
+      "pattern": "\\/etc\\/(selinux\\/config)$",
+      "app": "SELinux",
+      "about": "SELinux, a security module used by Fedora/RHEL.",
+      "what": "SELinux mode (enforcing/permissive/disabled).",
+      "impact": "Changes system security policy at next boot."
+    },
+    {
+      "pattern": "\\/etc\\/(locale\\.conf|vconsole\\.conf|locale\\.gen|default\\/locale|timezone|localtime)$",
+      "app": "Locale",
+      "about": "System localization.",
+      "what": "Language, keyboard or time zone.",
+      "impact": "Affects language and time for all users."
+    },
+    {
+      "pattern": "\\/etc\\/(os-release|lsb-release|fedora-release|issue)$",
+      "app": "OS identity",
+      "about": "The Linux distribution.",
+      "what": "Distribution name and version info.",
+      "impact": "Informational; changing may confuse tools."
+    },
+    {
+      "pattern": "\\/etc\\/(crontab|cron\\.d\\/.*)$|\\/crontab$",
+      "app": "cron",
+      "about": "cron, the job scheduler.",
+      "what": "Scheduled jobs.",
+      "impact": "Changes what runs automatically."
+    },
+    {
+      "pattern": "\\/etc\\/(logrotate\\.conf|logrotate\\.d\\/.*)$",
+      "app": "logrotate",
+      "about": "logrotate, log rotation.",
+      "what": "How log files are rotated.",
+      "impact": "Affects log retention and disk usage."
+    },
+    {
+      "pattern": "\\/etc\\/xdg\\/",
+      "app": "XDG system config",
+      "about": "The freedesktop.org desktop standard.",
+      "what": "System-wide default configuration for desktop apps.",
+      "impact": "Provides defaults for all users; per-user files override it."
+    },
+    {
+      "pattern": "\\/\\.var\\/app\\/([^/]+)\\/",
+      "app": "Flatpak app",
+      "about": "A sandboxed Flatpak application.",
+      "what": "Configuration inside a Flatpak app's data directory.",
+      "impact": "Affects only that app."
+    },
+    {
+      "pattern": "\\/snap\\/([^/]+)\\/",
+      "app": "Snap app",
+      "about": "A Snap-packaged application.",
+      "what": "Configuration of a Snap application.",
+      "impact": "Affects only that app."
+    },
+    {
+      "pattern": "\\/(mozilla|firefox)\\/.*\\/(user\\.js|prefs\\.js)$",
+      "app": "Firefox",
+      "about": "Firefox, the default browser on Ubuntu and Fedora.",
+      "what": "Browser preferences (user.js overrides; prefs.js is auto-written).",
+      "impact": "Edit only while Firefox is closed."
+    },
+    {
+      "pattern": "\\/(google-chrome|chromium|BraveSoftware)\\/",
+      "app": "Chromium-based browser",
+      "about": "Chrome, Chromium or Brave.",
+      "what": "Browser profile or preferences data.",
+      "impact": "Edit only while the browser is closed; may include sensitive data."
+    },
+    {
+      "pattern": "\\/(discord|Slack|obsidian|Signal|Element)\\/",
+      "app": "Electron app",
+      "about": "An Electron-based desktop application.",
+      "what": "App settings or state.",
+      "impact": "Edit only while the app is closed."
+    },
+    {
+      "pattern": "\\/libreoffice\\/",
+      "app": "LibreOffice",
+      "about": "LibreOffice, the default office suite on many distributions.",
+      "what": "LibreOffice user profile settings.",
+      "impact": "Affects LibreOffice; usually XML."
+    },
+    {
+      "pattern": "\\/(Thunar|nautilus|nemo|dolphin|pcmanfm|caja)\\/",
+      "app": "File manager",
+      "about": "A desktop file manager.",
+      "what": "File manager settings or bookmarks.",
+      "impact": "Affects the file manager."
+    },
+    {
+      "pattern": "\\/(\\.config\\/)?(neofetch|fastfetch)\\/",
+      "app": "fetch tool",
+      "about": "neofetch/fastfetch, system information display.",
+      "what": "Which system info is shown.",
+      "impact": "Changes the terminal info banner."
+    },
+    {
+      "pattern": "\\/\\.config\\/(mimeapps|user-dirs)",
+      "app": "XDG",
+      "about": "The freedesktop.org desktop standard.",
+      "what": "Desktop defaults.",
+      "impact": "Changes desktop behavior."
+    }
+  ],
+  "extensionHelp": [
+    {
+      "extension": "json",
+      "description": "JSON data file. Many apps store settings this way; invalid JSON can make the app ignore or reset it."
+    },
+    {
+      "extension": "jsonc",
+      "description": "JSON with comments, used by editors like VS Code and Zed."
+    },
+    {
+      "extension": "toml",
+      "description": "TOML configuration file, used by modern tools (Cargo, Alacritty, Starship, Helix)."
+    },
+    {
+      "extension": "yaml",
+      "description": "YAML configuration file. Indentation matters; errors may stop the app from starting."
+    },
+    {
+      "extension": "yml",
+      "description": "YAML configuration file. Indentation matters; errors may stop the app from starting."
+    },
+    {
+      "extension": "ini",
+      "description": "INI-style settings with [sections] and key=value lines."
+    },
+    {
+      "extension": "conf",
+      "description": "Generic configuration file (key = value or key value lines)."
+    },
+    {
+      "extension": "cfg",
+      "description": "Generic configuration file."
+    },
+    {
+      "extension": "rc",
+      "description": "Run-commands style configuration file read by the program at start."
+    },
+    {
+      "extension": "xml",
+      "description": "XML configuration or data file."
+    },
+    {
+      "extension": "desktop",
+      "description": "Desktop entry (launcher) following the freedesktop.org specification."
+    },
+    {
+      "extension": "service",
+      "description": "systemd service unit."
+    },
+    {
+      "extension": "list",
+      "description": "List-style data file (e.g. package sources or MIME associations)."
+    },
+    {
+      "extension": "lua",
+      "description": "Lua script used as a configuration file."
+    },
+    {
+      "extension": "css",
+      "description": "Stylesheet used to customize an application's appearance."
+    },
+    {
+      "extension": "rasi",
+      "description": "rofi theme/configuration file."
+    }
+  ],
+  "profiles": [],
+  "settingHelp": []
+}

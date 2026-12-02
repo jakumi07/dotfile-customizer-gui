@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 pub struct AppConfig {
     pub version: u8,
     #[serde(default)]
+    pub formats: Vec<Format>,
+    #[serde(default)]
     pub profiles: Vec<Profile>,
     #[serde(default)]
     pub file_help: Vec<FileHelpOverride>,
@@ -19,6 +21,86 @@ pub struct AppConfig {
     pub setting_help: Vec<SettingHelpOverride>,
     #[serde(default)]
     pub extension_help: Vec<ExtensionHelpOverride>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Format {
+    pub id: String,
+    pub label: String,
+    pub reference: String,
+    pub scan_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+    pub syntax: Syntax,
+    pub matches: Vec<FormatMatch>,
+    pub options: Vec<FormatOption>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormatMatch {
+    pub suffix: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Syntax {
+    Kitty,
+    Section,
+    SectionComment,
+    SectionSystemd,
+    Git,
+    Toml,
+    Mako,
+    Mpv,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormatOption {
+    pub key: String,
+    pub label: String,
+    pub description: String,
+    pub example: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub input_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    pub value_type: ValueType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_chars: Option<AllowedChars>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ValueType {
+    String,
+    Integer,
+    Number,
+    Boolean,
+    Color,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AllowedChars {
+    Name,
+    GtkName,
+    Font,
+    Host,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -79,16 +161,145 @@ pub struct ExtensionHelpOverride {
 }
 
 impl AppConfig {
+    #[cfg(test)]
     pub fn empty() -> Self {
         Self {
-            version: 1,
+            version: 2,
             ..Self::default()
         }
     }
 
+    pub fn defaults() -> Result<Self, String> {
+        let config: Self = serde_json::from_str(include_str!("../../src/defaultConfig.json"))
+            .map_err(|error| format!("Invalid bundled app configuration: {error}"))?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub fn format_for_path(&self, path: &str) -> Option<&Format> {
+        self.formats.iter().find(|format| {
+            format.matches.iter().any(|rule| {
+                !rule.suffix.is_empty()
+                    && path.ends_with(&rule.suffix)
+                    && rule
+                        .component
+                        .as_ref()
+                        .map_or(true, |part| path.split('/').any(|value| value == part))
+            })
+        })
+    }
+
     pub fn validate(&self) -> Result<(), String> {
-        if self.version != 1 {
+        if self.version != 2 {
             return Err("Unsupported DotTinker configuration version.".into());
+        }
+        if self.formats.len() > 256 {
+            return Err("App settings support at most 256 provided configuration types.".into());
+        }
+        let mut format_ids = HashSet::new();
+        for format in &self.formats {
+            if format.id.is_empty()
+                || format.id == "none"
+                || !format
+                    .id
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+                || !format_ids.insert(&format.id)
+                || format.label.trim().is_empty()
+                || format.scan_label.trim().is_empty()
+                || format.options.len() > 512
+                || format.matches.len() > 128
+            {
+                return Err("Invalid or duplicate provided format definition.".into());
+            }
+            if format.matches.iter().any(|rule| {
+                rule.suffix.is_empty()
+                    || rule.suffix.contains(['\0', '\r', '\n'])
+                    || rule.component.as_ref().is_some_and(|part| {
+                        part.is_empty() || part.contains(['/', '\0', '\r', '\n'])
+                    })
+            }) {
+                return Err(format!("Invalid path matching rule for {}.", format.label));
+            }
+            let mut keys = HashSet::new();
+            for option in &format.options {
+                if option.key.is_empty()
+                    || option.key.split('.').any(|part| part.is_empty())
+                    || !option
+                        .key
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+                    || !keys.insert(&option.key)
+                    || option.label.trim().is_empty()
+                    || option.section.as_ref().is_some_and(|value| {
+                        value.is_empty() || value.contains(['[', ']', '\0', '\r', '\n'])
+                    })
+                    || option.field.as_ref().is_some_and(|value| {
+                        value.is_empty()
+                            || !value.bytes().all(|c| {
+                                c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.')
+                            })
+                    })
+                    || option.min.is_some_and(|n| !n.is_finite())
+                    || option.max.is_some_and(|n| !n.is_finite())
+                    || matches!((option.min, option.max), (Some(min), Some(max)) if min > max)
+                {
+                    return Err(format!("Invalid or duplicate option in {}.", format.label));
+                }
+                if matches!(
+                    format.syntax,
+                    Syntax::Section | Syntax::SectionComment | Syntax::SectionSystemd
+                ) && option.section.is_none()
+                {
+                    return Err(format!("A section is required for {}.", option.key));
+                }
+                if format.syntax == Syntax::Git {
+                    let parts: Vec<_> = option.key.split('.').collect();
+                    if parts.len() != 2
+                        || !parts[0]
+                            .bytes()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_alphabetic())
+                        || !parts[1]
+                            .bytes()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_alphabetic())
+                        || parts.iter().any(|part| {
+                            !part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                        })
+                    {
+                        return Err(format!(
+                            "Git setting {} needs a valid section and field.",
+                            option.key
+                        ));
+                    }
+                }
+                if option
+                    .input_type
+                    .as_deref()
+                    .is_some_and(|input| !matches!(input, "text" | "number" | "color"))
+                    || option.input_type.as_deref() == Some("number")
+                        && !matches!(option.value_type, ValueType::Integer | ValueType::Number)
+                    || option.input_type.as_deref() == Some("color")
+                        && option.value_type != ValueType::Color
+                    || (option.min.is_some() || option.max.is_some())
+                        && !matches!(option.value_type, ValueType::Integer | ValueType::Number)
+                    || option.step.as_ref().is_some_and(|step| {
+                        step != "any"
+                            && !step.parse::<f64>().is_ok_and(|n| n.is_finite() && n > 0.0)
+                    })
+                {
+                    return Err(format!("Invalid input metadata for {}.", option.key));
+                }
+                crate::guided::validate_configured_value(format.syntax, option, &option.example)
+                    .map_err(|error| format!("Invalid example for {}: {error}", option.key))?;
+                let mut unrestricted = option.clone();
+                unrestricted.choices.clear();
+                for choice in &option.choices {
+                    crate::guided::validate_configured_value(format.syntax, &unrestricted, choice)
+                        .map_err(|error| format!("Invalid choice for {}: {error}", option.key))?;
+                }
+            }
         }
         if self.profiles.len() > 256 {
             return Err("App settings support at most 256 custom configuration types.".into());
@@ -234,19 +445,96 @@ impl ConfigStore {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(format!("Cannot inspect app configuration: {error}")),
         };
-        let config = if let Some((_, view)) = &opened {
-            let parsed: AppConfig = serde_json::from_str(&view.content)
+        let (config, migrated) = if let Some((_, view)) = &opened {
+            let raw: serde_json::Value = serde_json::from_str(&view.content)
                 .map_err(|error| format!("Invalid app configuration: {error}"))?;
-            parsed.validate()?;
-            parsed
+            if raw.get("version").and_then(|value| value.as_u64()) == Some(2)
+                && [
+                    "formats",
+                    "profiles",
+                    "fileHelp",
+                    "settingHelp",
+                    "extensionHelp",
+                ]
+                .iter()
+                .any(|key| raw.get(key).is_none())
+            {
+                return Err(
+                    "Invalid app configuration: version 2 requires all catalog fields.".into(),
+                );
+            }
+            let mut parsed: AppConfig = serde_json::from_value(raw)
+                .map_err(|error| format!("Invalid app configuration: {error}"))?;
+            if parsed.version == 1 {
+                let mut defaults = AppConfig::defaults()?;
+                defaults.profiles = parsed.profiles;
+                for override_entry in parsed.file_help {
+                    if let Some(entry) = defaults
+                        .file_help
+                        .iter_mut()
+                        .find(|entry| entry.pattern == override_entry.pattern)
+                    {
+                        *entry = override_entry;
+                    } else {
+                        defaults.file_help.push(override_entry);
+                    }
+                }
+                for override_entry in parsed.extension_help {
+                    if let Some(entry) = defaults
+                        .extension_help
+                        .iter_mut()
+                        .find(|entry| entry.extension == override_entry.extension)
+                    {
+                        *entry = override_entry;
+                    } else {
+                        defaults.extension_help.push(override_entry);
+                    }
+                }
+                for override_entry in parsed.setting_help {
+                    if let Some(option) = defaults
+                        .formats
+                        .iter_mut()
+                        .find(|format| format.id == override_entry.kind)
+                        .and_then(|format| {
+                            format
+                                .options
+                                .iter_mut()
+                                .find(|option| option.key == override_entry.key)
+                        })
+                    {
+                        option.label = override_entry.label;
+                        option.description = override_entry.description;
+                    } else {
+                        defaults.setting_help.push(override_entry);
+                    }
+                }
+                parsed = defaults;
+                parsed.validate()?;
+                (parsed, true)
+            } else {
+                parsed.validate()?;
+                (parsed, false)
+            }
         } else {
-            AppConfig::empty()
+            (AppConfig::defaults()?, false)
         };
-        Ok(Self {
+        let mut store = Self {
             path,
-            config,
+            config: config.clone(),
             session: opened.map(|(session, _)| session),
-        })
+        };
+        if migrated {
+            let content =
+                serde_json::to_string_pretty(&config).map_err(|error| error.to_string())? + "\n";
+            store
+                .session
+                .as_mut()
+                .ok_or("Missing app configuration session.")?
+                .save(&content, true, true)?;
+        } else if store.session.is_none() {
+            store.save(config)?;
+        }
+        Ok(store)
     }
 
     pub fn view(&self) -> ConfigView {
@@ -352,13 +640,138 @@ mod tests {
     use super::*;
 
     #[test]
+    fn initializes_full_catalog_on_disk_and_persists_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dottinker/config.json");
+        let mut store = ConfigStore::load(path.clone()).unwrap();
+        let disk: AppConfig = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(disk.formats.len() > 20);
+        assert!(!disk.file_help.is_empty());
+        let mut config = store.config().clone();
+        let kitty = config.formats.iter_mut().find(|f| f.id == "kitty").unwrap();
+        kitty.matches[0].suffix = "/custom.conf".into();
+        let size = kitty
+            .options
+            .iter_mut()
+            .find(|o| o.key == "font_size")
+            .unwrap();
+        size.max = Some(20.0);
+        size.description = "Custom size".into();
+        store.save(config).unwrap();
+        let reloaded = ConfigStore::load(path).unwrap();
+        assert_eq!(
+            reloaded
+                .config()
+                .format_for_path("/u/kitty/custom.conf")
+                .unwrap()
+                .id,
+            "kitty"
+        );
+        assert!(reloaded
+            .config()
+            .format_for_path("/u/kitty/kitty.conf")
+            .is_none());
+        assert!(crate::guided::set_configured_option(
+            reloaded.config(),
+            "kitty",
+            "font_size",
+            "21",
+            ""
+        )
+        .is_err());
+        assert!(crate::guided::set_configured_option(
+            reloaded.config(),
+            "kitty",
+            "font_size",
+            "19",
+            ""
+        )
+        .is_ok());
+        assert_eq!(
+            reloaded.config().formats[0].options[1].description,
+            "Custom size"
+        );
+    }
+
+    #[test]
+    fn migrates_version_one_and_backs_up_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let defaults = AppConfig::defaults().unwrap();
+        let original = serde_json::json!({
+            "version": 1,
+            "profiles": [{
+                "id": "example", "pathSuffix": ".example", "name": "Example",
+                "about": "", "what": "", "impact": "", "template": "none", "settings": []
+            }],
+            "fileHelp": [{
+                "pattern": defaults.file_help[0].pattern, "app": "Changed app",
+                "about": "", "what": "Changed file", "impact": ""
+            }],
+            "settingHelp": [{
+                "kind": "kitty", "key": "font_size", "label": "Changed size",
+                "description": "Changed setting"
+            }],
+            "extensionHelp": [{ "extension": defaults.extension_help[0].extension, "description": "Changed extension" }]
+        }).to_string();
+        fs::write(&path, &original).unwrap();
+        let store = ConfigStore::load(path.clone()).unwrap();
+        assert_eq!(store.config().version, 2);
+        assert_eq!(store.config().profiles[0].id, "example");
+        assert_eq!(store.config().file_help[0].what, "Changed file");
+        assert_eq!(
+            store.config().extension_help[0].description,
+            "Changed extension"
+        );
+        let kitty = store
+            .config()
+            .formats
+            .iter()
+            .find(|f| f.id == "kitty")
+            .unwrap();
+        assert_eq!(
+            kitty
+                .options
+                .iter()
+                .find(|o| o.key == "font_size")
+                .unwrap()
+                .description,
+            "Changed setting"
+        );
+        assert_eq!(ConfigStore::load(path).unwrap().config().version, 2);
+        assert!(fs::read_dir(dir.path()).unwrap().any(|entry| {
+            let entry = entry.unwrap();
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".dottinker-backup-")
+                && fs::read_to_string(entry.path()).unwrap() == original
+        }));
+    }
+
+    #[test]
+    fn rejects_invalid_guided_metadata_without_saving() {
+        let mut config = AppConfig::defaults().unwrap();
+        config.formats[0].id = "none".into();
+        assert!(config.validate().is_err());
+        config.formats[0].id = "kitty".into();
+        let option = &mut config.formats[0].options[1];
+        option.example = "invalid".into();
+        assert!(config.validate().is_err());
+        let option = &mut config.formats[0].options[1];
+        option.example = "12".into();
+        option.choices = vec!["12".into(), "999".into()];
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
     fn saves_and_reloads_and_detects_external_changes() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("dottinker/config.json");
         let mut store = ConfigStore::load(path.clone()).unwrap();
         let config = AppConfig::empty();
         store.save(config.clone()).unwrap();
-        assert_eq!(ConfigStore::load(path.clone()).unwrap().config.version, 1);
+        assert_eq!(ConfigStore::load(path.clone()).unwrap().config.version, 2);
         fs::write(&path, "{}").unwrap();
         assert!(store.save(config).unwrap_err().contains("changed"));
         assert!(ConfigStore::load(path).is_err());

@@ -23,9 +23,10 @@ describe("describeFile", () => {
   it("uses configured overrides and the most specific custom path suffix", () => {
     const config = emptyConfig();
     const rule = fileRules.find(([pattern]) => pattern.test("/home/u/.bashrc"))!;
-    config.fileHelp.push({ pattern: rule[0].source, app: "Custom bash", about: "Custom about", what: "Custom file", impact: "Custom impact" });
+    const index = config.fileHelp.findIndex((entry) => entry.pattern === rule[0].source);
+    config.fileHelp[index] = { pattern: rule[0].source, app: "Custom bash", about: "Custom about", what: "Custom file", impact: "Custom impact" };
     expect(describeFile(file("/home/u/.bashrc"), config).what).toBe("Custom file");
-    config.extensionHelp.push({ extension: "yaml", description: "My YAML help." });
+    config.extensionHelp.find((entry) => entry.extension === "yaml")!.description = "My YAML help.";
     expect(describeFile(file("/home/u/unknown/settings.yaml"), config).what).toContain("My YAML help.");
     config.profiles.push(
       { id: "manual", name: "Manual", pathSuffix: "", about: "", what: "Manual", impact: "", template: "none", settings: [] },

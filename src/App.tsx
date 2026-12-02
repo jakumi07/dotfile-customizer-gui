@@ -6,7 +6,7 @@ import GuidedPanel from "./GuidedPanel";
 import { describeFile, type FileHelp, type FileInfo } from "./fileHelp";
 import { lookupSettingHelp, type SettingHelp } from "./settingHelp";
 import SettingsPanel from "./SettingsPanel";
-import { emptyConfig, type AppConfig, type ConfigView } from "./appConfig";
+import { emptyConfig, validateConfig, type AppConfig, type ConfigView } from "./appConfig";
 
 type OpenedFile = { path: string; target: string; content: string; syntax: "JSON" | "TOML" | null };
 type Tab = "opening" | "manual" | "scanner" | "settings" | "editor";
@@ -55,6 +55,7 @@ export default function App() {
   const [configPath, setConfigPath] = useState<string | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
   const [configBusy, setConfigBusy] = useState(false);
+  const [configReady, setConfigReady] = useState(false);
   const [configRevision, setConfigRevision] = useState(0);
   const configDirty = JSON.stringify(appConfig) !== JSON.stringify(configDraft);
   const [activeTab, setActiveTab] = useState<Tab>("opening");
@@ -127,13 +128,16 @@ export default function App() {
 
   const loadAppConfig = async (reload = false) => {
     setConfigBusy(true);
+    setConfigReady(false);
     setConfigError(null);
     try {
       const result = await invoke<ConfigView>(reload ? "reload_app_config" : "load_app_config");
+      validateConfig(result.config);
       setAppConfig(result.config);
       setConfigDraft(result.config);
       setConfigPath(result.path);
       setConfigRevision((revision) => revision + 1);
+      setConfigReady(true);
     } catch (error) {
       setConfigError(`Could not load DotTinker settings: ${String(error)}`);
     } finally {
@@ -146,11 +150,13 @@ export default function App() {
     setConfigBusy(true);
     setConfigError(null);
     try {
+      validateConfig(configDraft);
       const result = await invoke<ConfigView>("save_app_config", { config: configDraft });
       setAppConfig(result.config);
       setConfigDraft(result.config);
       setConfigPath(result.path);
       setConfigRevision((revision) => revision + 1);
+      setConfigReady(true);
       hideHelp();
       hideFileHelp();
     } catch (error) {
@@ -480,9 +486,9 @@ export default function App() {
         }}>Reload app settings from disk</button>}
         {configPath === null
           ? <div><p>{configBusy ? "Loading app settings..." : "App settings are unavailable."}</p>
-            {!configBusy && <button type="button" onClick={() => void loadAppConfig()}>Retry loading app settings</button>}</div>
+            {!configBusy && <button type="button" onClick={() => void loadAppConfig(true)}>Retry loading app settings</button>}</div>
           : <SettingsPanel path={configPath} config={configDraft} dirty={configDirty} busy={configBusy}
-              onChange={setConfigDraft} onSave={() => void saveAppConfig()} onDiscard={() => { setConfigDraft(appConfig); setConfigError(null); }} />}
+              onChange={setConfigDraft} onSave={() => void saveAppConfig()} onDiscard={() => { setConfigDraft(appConfig); if (configReady) setConfigError(null); }} />}
       </div>
 
       {configError && activeTab !== "settings" && <p role="alert">{configError} Open App settings for details.</p>}
@@ -537,7 +543,7 @@ export default function App() {
               {scanCancelling ? "Cancelling..." : "Cancel scan"}
             </button>
           ) : (
-            <button onClick={handleScan} style={{ ...styles.button, ...styles.buttonPrimary }}>
+            <button onClick={handleScan} disabled={!configReady} style={{ ...styles.button, ...styles.buttonPrimary }}>
               Scan for files
             </button>
           )}
@@ -655,7 +661,7 @@ export default function App() {
           </div>
         ) : (
           <>
-            <GuidedPanel key={`${loadedPath}:${configRevision}`} path={loadedPath} content={content} disabled={isLoading || mixedNewlines || configBusy} config={appConfig}
+            <GuidedPanel key={`${loadedPath}:${configRevision}`} path={loadedPath} content={content} disabled={isLoading || mixedNewlines || configBusy || !configReady} config={appConfig}
               onChange={(updated) => { setContent(updated); setReviewing(false); setError(null); }}
               onError={setError} onBusyChange={setIsLoading} />
             <h3 className="source-heading">Write your own configuration</h3>

@@ -1,4 +1,4 @@
-import { extensionHelp, fileRules, type Entry } from "./fileCatalog";
+import type { Entry } from "./fileCatalog";
 import { emptyConfig, profileForPath, type AppConfig } from "./appConfig";
 
 export type FileInfo = { app: string; name: string; path: string; format: string; support: string; location: string };
@@ -8,8 +8,7 @@ const hidden = (name: string) => name.replace(/^\./, "");
 
 export function findEntry(path: string, config: AppConfig = emptyConfig()): Entry | undefined {
   const profile = profileForPath(config, path);
-  const match = fileRules.find(([pattern]) => pattern.test(path));
-  const builtin = match ? config.fileHelp.find((entry) => entry.pattern === match[0].source) ?? match[1] : undefined;
+  const builtin = config.fileHelp.find((entry) => new RegExp(entry.pattern).test(path));
   if (profile && (builtin || profile.about || profile.what || profile.impact)) {
     return {
       app: profile.name,
@@ -26,8 +25,8 @@ export function describeFile(file: FileInfo, config: AppConfig = emptyConfig()):
   const system = file.location.toLowerCase().includes("system") || file.path.startsWith("/etc/");
   const scope = system ? "System-wide file; saving usually needs administrator rights." : "Per-user file; only your account is affected.";
   const ext = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "";
-  const extension = ext in extensionHelp ? ext : file.name.endsWith("rc") ? "rc" : "";
-  const kind = config.extensionHelp.find((item) => item.extension === extension)?.description ?? extensionHelp[extension] ?? "";
+  const extension = config.extensionHelp.some((item) => item.extension === ext) ? ext : file.name.endsWith("rc") ? "rc" : "";
+  const kind = config.extensionHelp.find((item) => item.extension === extension)?.description ?? "";
   const app = profileForPath(config, file.path)?.name ?? entry?.app ?? file.app;
   return {
     title: file.name,

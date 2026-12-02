@@ -117,7 +117,9 @@ fn set_guided_option(
             guided::set_custom_option(store.config(), id, &key, &value, &content)
         });
     }
-    guided::set_option(&kind, &key, &value, &content)
+    with_config(&state, |store| {
+        guided::set_configured_option(store.config(), &kind, &key, &value, &content)
+    })
 }
 
 #[tauri::command]
