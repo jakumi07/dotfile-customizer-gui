@@ -1,10 +1,22 @@
 use std::collections::BTreeMap;
+#[cfg(target_os = "macos")]
+use std::ffi::CString;
 use std::ffi::OsString;
-use std::fs::{self, File, Metadata, OpenOptions};
+#[cfg(any(target_os = "linux", test))]
+use std::fs::OpenOptions;
+use std::fs::{self, File, Metadata};
 use std::io::{Read, Write};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+#[cfg(target_os = "macos")]
+use std::os::fd::FromRawFd;
+#[cfg(target_os = "macos")]
+use std::os::unix::ffi::OsStrExt;
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
 use tempfile::Builder;
 use xattr::FileExt;
 
@@ -70,13 +82,52 @@ struct Backup {
     identity: Identity,
 }
 
-pub(crate) fn open_regular(path: &Path) -> Result<(File, Metadata), String> {
-    let handle = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(path)
-        .map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
-    let metadata = handle
+#[cfg(target_os = "linux")]
+const PATH_ONLY: libc::c_int = libc::O_PATH;
+
+#[cfg(target_os = "linux")]
+fn fd_path(file: &File, _fallback: &Path) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+}
+
+#[cfg(target_os = "macos")]
+fn c_name(name: &std::ffi::OsStr) -> std::io::Result<CString> {
+    CString::new(name.as_bytes())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
+}
+
+#[cfg(target_os = "macos")]
+fn open_at(
+    directory: &File,
+    name: &std::ffi::OsStr,
+    flags: libc::c_int,
+    mode: libc::mode_t,
+) -> std::io::Result<File> {
+    let name = c_name(name)?;
+    let fd = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            name.as_ptr(),
+            flags,
+            mode as libc::c_uint,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+#[cfg(target_os = "macos")]
+fn open_regular_at(directory: &File, name: &std::ffi::OsStr) -> Result<(File, Metadata), String> {
+    let file = open_at(
+        directory,
+        name,
+        libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        0,
+    )
+    .map_err(|e| format!("Cannot open file: {e}"))?;
+    let metadata = file
         .metadata()
         .map_err(|e| format!("Cannot inspect file: {e}"))?;
     if !metadata.is_file() {
@@ -85,18 +136,49 @@ pub(crate) fn open_regular(path: &Path) -> Result<(File, Metadata), String> {
     if metadata.len() > MAX_BYTES {
         return Err(format!("File exceeds the {MAX_BYTES}-byte editing limit."));
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(format!("/proc/self/fd/{}", handle.as_raw_fd()))
-        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-    let opened = file
-        .metadata()
-        .map_err(|e| format!("Cannot inspect file: {e}"))?;
-    if Identity::from(&opened) != Identity::from(&metadata) {
-        return Err("File changed while opening; try again.".into());
-    }
     Ok((file, metadata))
+}
+
+pub(crate) fn open_regular(path: &Path) -> Result<(File, Metadata), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let parent = path.parent().ok_or("File has no parent directory.")?;
+        let name = path.file_name().ok_or("File has no name.")?;
+        let directory =
+            File::open(parent).map_err(|e| format!("Cannot open parent directory: {e}"))?;
+        return open_regular_at(&directory, name)
+            .map_err(|e| format!("Cannot open {}: {e}", path.display()));
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let handle = OpenOptions::new()
+            .read(true)
+            .custom_flags(PATH_ONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(path)
+            .map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
+        let metadata = handle
+            .metadata()
+            .map_err(|e| format!("Cannot inspect file: {e}"))?;
+        if !metadata.is_file() {
+            return Err("Only regular files can be edited.".into());
+        }
+        if metadata.len() > MAX_BYTES {
+            return Err(format!("File exceeds the {MAX_BYTES}-byte editing limit."));
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(fd_path(&handle, path))
+            .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        let opened = file
+            .metadata()
+            .map_err(|e| format!("Cannot inspect file: {e}"))?;
+        if Identity::from(&opened) != Identity::from(&metadata) {
+            return Err("File changed while opening; try again.".into());
+        }
+        Ok((file, metadata))
+    }
 }
 
 fn read_bounded(file: &File) -> Result<String, String> {
@@ -141,6 +223,70 @@ fn check_directory_safety(metadata: &Metadata) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+const SF_NOUNLINK: libc::c_uint = 0x0010_0000;
+
+#[cfg(target_os = "macos")]
+const MACOS_BLOCKING_FLAGS: libc::c_uint =
+    libc::UF_IMMUTABLE | libc::UF_APPEND | libc::SF_IMMUTABLE | libc::SF_APPEND | SF_NOUNLINK;
+
+#[cfg(target_os = "macos")]
+fn random_name(prefix: &str) -> CString {
+    let mut random = [0u8; 16];
+    unsafe {
+        libc::arc4random_buf(random.as_mut_ptr().cast(), random.len());
+    }
+    CString::new(format!(
+        "{prefix}{}",
+        random
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    ))
+    .expect("generated file names contain no NUL bytes")
+}
+
+#[cfg(target_os = "macos")]
+fn check_inode_flags(file: &File) -> Result<(), String> {
+    use std::os::macos::fs::MetadataExt as _;
+    let metadata = file
+        .metadata()
+        .map_err(|e| format!("Cannot inspect filesystem flags safely: {e}"))?;
+    let flags = metadata.st_flags();
+    if flags & MACOS_BLOCKING_FLAGS != 0 {
+        return Err(
+            "Cannot safely replace a file with immutable, append-only, or no-unlink flags.".into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn preserve_inode_flags(original: &File, staged: &File) -> Result<(), String> {
+    use std::os::macos::fs::MetadataExt as _;
+    let flags = original
+        .metadata()
+        .map_err(|e| format!("Cannot inspect filesystem flags safely: {e}"))?
+        .st_flags();
+    let flags = flags & !MACOS_BLOCKING_FLAGS;
+    if unsafe { libc::fchflags(staged.as_raw_fd(), flags) } != 0 {
+        return Err(format!(
+            "Cannot preserve file flags: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    if staged
+        .metadata()
+        .map_err(|e| format!("Cannot inspect staged file flags: {e}"))?
+        .st_flags()
+        != flags
+    {
+        return Err("Cannot preserve the file's filesystem flags.".into());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 fn check_inode_flags(file: &File) -> Result<(), String> {
     let mut flags: libc::c_long = 0;
     let result = unsafe { libc::ioctl(file.as_raw_fd(), libc::FS_IOC_GETFLAGS, &mut flags) };
@@ -155,6 +301,169 @@ fn check_inode_flags(file: &File) -> Result<(), String> {
         return Err("Cannot safely preserve this file's filesystem flags.".into());
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+struct AnchoredTempFile {
+    directory: File,
+    file: File,
+    name: CString,
+    path: PathBuf,
+    keep: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl AnchoredTempFile {
+    fn create(directory: &File, parent: &Path, prefix: &str) -> Result<Self, String> {
+        let directory = directory
+            .try_clone()
+            .map_err(|e| format!("Cannot retain directory handle: {e}"))?;
+        for _ in 0..16 {
+            let name = random_name(prefix);
+            let file = match open_at(
+                &directory,
+                std::ffi::OsStr::from_bytes(name.as_bytes()),
+                libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600,
+            ) {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(format!("Cannot create temporary file: {error}")),
+            };
+            let path = parent.join(std::ffi::OsStr::from_bytes(name.as_bytes()));
+            return Ok(Self {
+                directory,
+                file,
+                name,
+                path,
+                keep: false,
+            });
+        }
+        Err("Cannot allocate a unique temporary file name.".into())
+    }
+
+    fn as_file(&self) -> &File {
+        &self.file
+    }
+
+    fn as_file_mut(&mut self) -> &mut File {
+        &mut self.file
+    }
+
+    fn name(&self) -> &std::ffi::OsStr {
+        std::ffi::OsStr::from_bytes(self.name.as_bytes())
+    }
+
+    fn keep(&mut self) -> PathBuf {
+        self.keep = true;
+        self.path.clone()
+    }
+
+    fn replace_target(
+        &mut self,
+        target: &std::ffi::OsStr,
+        expected: &Identity,
+        expected_content: &str,
+    ) -> Result<(), String> {
+        let target = c_name(target).map_err(|e| format!("Invalid target name: {e}"))?;
+        let swapped = unsafe {
+            libc::renameatx_np(
+                self.directory.as_raw_fd(),
+                self.name.as_ptr(),
+                self.directory.as_raw_fd(),
+                target.as_ptr(),
+                libc::RENAME_SWAP,
+            )
+        };
+        if swapped != 0 {
+            return Err(format!(
+                "Cannot atomically replace file: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+
+        let displaced = open_regular_at(&self.directory, self.name());
+        let unchanged = displaced
+            .as_ref()
+            .ok()
+            .and_then(|(file, metadata)| {
+                let content = read_bounded(file).ok()?;
+                let after = file.metadata().ok()?;
+                Some(
+                    metadata.dev() == expected.dev
+                        && metadata.ino() == expected.ino
+                        && content == expected_content
+                        && Identity::from(metadata) == Identity::from(&after),
+                )
+            })
+            .unwrap_or(false);
+        if !unchanged {
+            let restored = unsafe {
+                libc::renameatx_np(
+                    self.directory.as_raw_fd(),
+                    self.name.as_ptr(),
+                    self.directory.as_raw_fd(),
+                    target.as_ptr(),
+                    libc::RENAME_SWAP,
+                )
+            };
+            if restored == 0 {
+                return Err("The file changed before replacement; edits were not saved.".into());
+            }
+            self.keep = true;
+            return Err(format!(
+                "The target changed during replacement and could not be restored. Review {}.",
+                self.path.display()
+            ));
+        }
+
+        let removed = unsafe { libc::unlinkat(self.directory.as_raw_fd(), self.name.as_ptr(), 0) };
+        self.keep = true;
+        if removed != 0 {
+            return Err(format!(
+                "File was replaced, but the previous file remains at {}: {}",
+                self.path.display(),
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for AnchoredTempFile {
+    fn drop(&mut self) {
+        if !self.keep {
+            unsafe {
+                libc::unlinkat(self.directory.as_raw_fd(), self.name.as_ptr(), 0);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn move_to_unique_name(directory: &File, name: &std::ffi::OsStr) -> Result<CString, String> {
+    let from = c_name(name).map_err(|e| format!("Invalid backup name: {e}"))?;
+    for _ in 0..16 {
+        let quarantine = random_name(".dottinker-delete-");
+        let result = unsafe {
+            libc::renameatx_np(
+                directory.as_raw_fd(),
+                from.as_ptr(),
+                directory.as_raw_fd(),
+                quarantine.as_ptr(),
+                libc::RENAME_EXCL,
+            )
+        };
+        if result == 0 {
+            return Ok(quarantine);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::EEXIST) {
+            return Err(format!("Cannot isolate backup for removal: {error}"));
+        }
+    }
+    Err("Cannot allocate a unique backup removal name.".into())
 }
 
 impl FileSession {
@@ -263,23 +572,11 @@ impl FileSession {
             return Err("Cannot safely replace a file with multiple hard links.".into());
         }
         check_inode_flags(&original)?;
-        let writable = OpenOptions::new()
-            .write(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(format!("/proc/self/fd/{}", original.as_raw_fd()))
-            .map_err(|e| format!("Cannot write {}: {e}", self.target.display()))?;
-        if Identity::from(
-            &writable
-                .metadata()
-                .map_err(|e| format!("Cannot inspect file: {e}"))?,
-        ) != self.identity
-        {
-            return Err("The file changed while preparing to save.".into());
-        }
         let parent = self
             .target
             .parent()
             .ok_or("File has no parent directory.")?;
+        let file_name = self.target.file_name().ok_or("File has no name.")?;
         let directory =
             File::open(parent).map_err(|e| format!("Cannot open the target directory: {e}"))?;
         let directory_meta = directory
@@ -289,9 +586,31 @@ impl FileSession {
             return Err("The target parent is not a directory.".into());
         }
         check_directory_safety(&directory_meta)?;
-        // Anchor temporary files and the final rename to the opened directory,
-        // even if its path is moved while the save is in progress.
-        let directory_path = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
+        #[cfg(target_os = "linux")]
+        let writable = OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(fd_path(&original, &self.target))
+            .map_err(|e| format!("Cannot write {}: {e}", self.target.display()))?;
+        #[cfg(target_os = "macos")]
+        let writable = open_at(
+            &directory,
+            file_name,
+            libc::O_WRONLY | libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0,
+        )
+        .map_err(|e| format!("Cannot write {}: {e}", self.target.display()))?;
+        if Identity::from(
+            &writable
+                .metadata()
+                .map_err(|e| format!("Cannot inspect file: {e}"))?,
+        ) != self.identity
+        {
+            return Err("The file changed while preparing to save.".into());
+        }
+
+        #[cfg(target_os = "linux")]
+        let directory_path = fd_path(&directory, parent);
         let check_directory = || -> Result<(), String> {
             let current = fs::metadata(parent)
                 .map_err(|e| format!("Cannot inspect target directory: {e}"))?;
@@ -302,10 +621,20 @@ impl FileSession {
             Ok(())
         };
         check_directory()?;
+
+        #[cfg(target_os = "linux")]
         let mut temp = Builder::new()
             .prefix(".dottinker-stage-")
             .tempfile_in(&directory_path)
             .map_err(|e| {
+                format!(
+                    "Cannot create a temporary file in {}: {e}",
+                    parent.display()
+                )
+            })?;
+        #[cfg(target_os = "macos")]
+        let mut temp =
+            AnchoredTempFile::create(&directory, parent, ".dottinker-stage-").map_err(|e| {
                 format!(
                     "Cannot create a temporary file in {}: {e}",
                     parent.display()
@@ -319,7 +648,12 @@ impl FileSession {
         if temp_meta.uid() != self.identity.uid || temp_meta.gid() != self.identity.gid {
             return Err("Cannot preserve the file owner and group safely.".into());
         }
+        #[cfg(target_os = "linux")]
         temp.write_all(content.as_bytes())
+            .map_err(|e| format!("Cannot write temporary file: {e}"))?;
+        #[cfg(target_os = "macos")]
+        temp.as_file_mut()
+            .write_all(content.as_bytes())
             .map_err(|e| format!("Cannot write temporary file: {e}"))?;
         temp.as_file()
             .set_permissions(fs::Permissions::from_mode(self.identity.mode & 0o7777))
@@ -352,48 +686,82 @@ impl FileSession {
         {
             return Err("Cannot preserve the file's attributes and permissions.".into());
         }
+        #[cfg(target_os = "macos")]
+        preserve_inode_flags(&original, temp.as_file())?;
         temp.as_file()
             .sync_all()
             .map_err(|e| format!("Cannot flush temporary file: {e}"))?;
-        // Recheck after staging; this reduces, but cannot eliminate, the race
-        // between the last check and replacement.
         self.check_current()?;
 
         let backup_path = if backup {
-            let mut saved = Builder::new()
-                .prefix(".dottinker-backup-")
-                .tempfile_in(&directory_path)
-                .map_err(|e| format!("Cannot create backup: {e}"))?;
-            saved
-                .write_all(self.content.as_bytes())
-                .and_then(|_| saved.as_file().sync_all())
-                .map_err(|e| format!("Cannot write backup: {e}"))?;
-            saved
-                .as_file()
-                .set_permissions(fs::Permissions::from_mode(self.identity.mode & 0o600))
-                .and_then(|_| saved.as_file().sync_all())
-                .map_err(|e| format!("Cannot protect backup permissions: {e}"))?;
-            let (file, kept_path) = saved
-                .keep()
-                .map_err(|e| format!("Cannot retain backup: {}", e.error))?;
-            let path = parent.join(kept_path.file_name().ok_or("Backup has no file name.")?);
-            let meta = file.metadata().map_err(|e| {
-                format!(
-                    "Backup retained at {}, but cannot inspect it: {e}",
-                    path.display()
-                )
-            })?;
-            self.backups.push(Backup {
-                path: path.clone(),
-                identity: Identity::from(&meta),
-            });
-            directory.sync_all().map_err(|e| {
-                format!(
-                    "Backup retained at {}, but its directory could not be synced: {e}",
-                    path.display()
-                )
-            })?;
-            Some(path)
+            #[cfg(target_os = "linux")]
+            {
+                let mut saved = Builder::new()
+                    .prefix(".dottinker-backup-")
+                    .tempfile_in(&directory_path)
+                    .map_err(|e| format!("Cannot create backup: {e}"))?;
+                saved
+                    .write_all(self.content.as_bytes())
+                    .and_then(|_| saved.as_file().sync_all())
+                    .map_err(|e| format!("Cannot write backup: {e}"))?;
+                saved
+                    .as_file()
+                    .set_permissions(fs::Permissions::from_mode(self.identity.mode & 0o600))
+                    .and_then(|_| saved.as_file().sync_all())
+                    .map_err(|e| format!("Cannot protect backup permissions: {e}"))?;
+                let (file, kept_path) = saved
+                    .keep()
+                    .map_err(|e| format!("Cannot retain backup: {}", e.error))?;
+                let path = parent.join(kept_path.file_name().ok_or("Backup has no file name.")?);
+                let meta = file.metadata().map_err(|e| {
+                    format!(
+                        "Backup retained at {}, but cannot inspect it: {e}",
+                        path.display()
+                    )
+                })?;
+                self.backups.push(Backup {
+                    path: path.clone(),
+                    identity: Identity::from(&meta),
+                });
+                directory.sync_all().map_err(|e| {
+                    format!(
+                        "Backup retained at {}, but its directory could not be synced: {e}",
+                        path.display()
+                    )
+                })?;
+                Some(path)
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let mut saved = AnchoredTempFile::create(&directory, parent, ".dottinker-backup-")
+                    .map_err(|e| format!("Cannot create backup: {e}"))?;
+                saved
+                    .as_file_mut()
+                    .write_all(self.content.as_bytes())
+                    .and_then(|_| saved.as_file().sync_all())
+                    .map_err(|e| format!("Cannot write backup: {e}"))?;
+                saved
+                    .as_file()
+                    .set_permissions(fs::Permissions::from_mode(self.identity.mode & 0o600))
+                    .and_then(|_| saved.as_file().sync_all())
+                    .map_err(|e| format!("Cannot protect backup permissions: {e}"))?;
+                let meta = saved
+                    .as_file()
+                    .metadata()
+                    .map_err(|e| format!("Cannot inspect backup: {e}"))?;
+                let path = saved.keep();
+                self.backups.push(Backup {
+                    path: path.clone(),
+                    identity: Identity::from(&meta),
+                });
+                directory.sync_all().map_err(|e| {
+                    format!(
+                        "Backup retained at {}, but its directory could not be synced: {e}",
+                        path.display()
+                    )
+                })?;
+                Some(path)
+            }
         } else {
             None
         };
@@ -419,7 +787,7 @@ impl FileSession {
             .as_file()
             .metadata()
             .map_err(|e| format!("Cannot inspect staged file: {e}"))?;
-        let file_name = self.target.file_name().ok_or("File has no name.")?;
+        #[cfg(target_os = "linux")]
         temp.persist(directory_path.join(file_name)).map_err(|e| {
             format!(
                 "Cannot replace file: {}{}",
@@ -430,7 +798,22 @@ impl FileSession {
                     .unwrap_or_default()
             )
         })?;
+        #[cfg(target_os = "macos")]
+        temp.replace_target(file_name, &self.identity, &self.content)
+            .map_err(|e| {
+                format!(
+                    "{e}{}",
+                    backup_path
+                        .as_ref()
+                        .map(|p| format!(" Backup retained at {}.", p.display()))
+                        .unwrap_or_default()
+                )
+            })?;
+        #[cfg(target_os = "linux")]
         let (file, metadata) = open_regular(&self.target)
+            .map_err(|e| format!("File was replaced, but could not be reopened: {e}"))?;
+        #[cfg(target_os = "macos")]
+        let (file, metadata) = open_regular_at(&directory, file_name)
             .map_err(|e| format!("File was replaced, but could not be reopened: {e}"))?;
         let saved_content = read_bounded(&file)
             .map_err(|e| format!("File was replaced, but could not be reread: {e}"))?;
@@ -503,7 +886,10 @@ impl FileSession {
     }
 
     pub fn delete_backup(&mut self, path: &str) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
         let (index, _) = self.checked_backup(path)?;
+        #[cfg(target_os = "macos")]
+        let (index, backup_file) = self.checked_backup(path)?;
         let backup = &self.backups[index];
         let parent = backup
             .path
@@ -516,17 +902,103 @@ impl FileSession {
             .map_err(|e| format!("Cannot inspect backup directory: {e}"))?;
         check_directory_safety(&metadata)?;
         let name = backup.path.file_name().ok_or("Backup has no file name.")?;
-        let pinned = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())).join(name);
-        let (_, current) = open_regular(&pinned)?;
-        if Identity::from(&current) != backup.identity {
-            return Err("The backup changed on disk; refusing to remove it.".into());
+        #[cfg(target_os = "linux")]
+        {
+            let pinned = fd_path(&directory, parent).join(name);
+            let (_, current) = open_regular(&pinned)?;
+            if Identity::from(&current) != backup.identity {
+                return Err("The backup changed on disk; refusing to remove it.".into());
+            }
+            fs::remove_file(pinned).map_err(|e| format!("Cannot remove backup: {e}"))?;
+            self.backups.remove(index);
+            directory.sync_all().map_err(|e| {
+                format!("Backup was removed, but syncing its directory failed: {e}")
+            })?;
+            Ok(())
         }
-        fs::remove_file(pinned).map_err(|e| format!("Cannot remove backup: {e}"))?;
-        self.backups.remove(index);
-        directory
-            .sync_all()
-            .map_err(|e| format!("Backup was removed, but syncing its directory failed: {e}"))?;
-        Ok(())
+        #[cfg(target_os = "macos")]
+        {
+            let backup_content = read_bounded(&backup_file)?;
+            let before_move = backup_file
+                .metadata()
+                .map_err(|e| format!("Cannot inspect backup: {e}"))?;
+            if Identity::from(&before_move) != backup.identity {
+                return Err("The backup changed while preparing to remove it.".into());
+            }
+            let quarantine = move_to_unique_name(&directory, name)?;
+            let quarantine_name = std::ffi::OsStr::from_bytes(quarantine.as_bytes());
+            let moved = open_regular_at(&directory, quarantine_name);
+            let unchanged = moved
+                .as_ref()
+                .ok()
+                .and_then(|(file, moved_meta)| {
+                    let content = read_bounded(file).ok()?;
+                    let after = file.metadata().ok()?;
+                    Some(
+                        moved_meta.dev() == backup.identity.dev
+                            && moved_meta.ino() == backup.identity.ino
+                            && content == backup_content
+                            && Identity::from(moved_meta) == Identity::from(&after),
+                    )
+                })
+                .unwrap_or(false);
+            if !unchanged {
+                let restored_name =
+                    c_name(name).map_err(|e| format!("Invalid backup name: {e}"))?;
+                let restored = unsafe {
+                    libc::renameatx_np(
+                        directory.as_raw_fd(),
+                        quarantine.as_ptr(),
+                        directory.as_raw_fd(),
+                        restored_name.as_ptr(),
+                        libc::RENAME_EXCL,
+                    )
+                };
+                if restored != 0 {
+                    let recovery_path =
+                        parent.join(std::ffi::OsStr::from_bytes(quarantine.as_bytes()));
+                    self.backups[index].path = recovery_path.clone();
+                    return Err(format!(
+                        "The backup changed while removing it and was moved to {} for recovery.",
+                        recovery_path.display()
+                    ));
+                }
+                return Err("The backup changed while removing it; it was restored.".into());
+            }
+
+            let removed = unsafe { libc::unlinkat(directory.as_raw_fd(), quarantine.as_ptr(), 0) };
+            if removed != 0 {
+                let error = std::io::Error::last_os_error();
+                let original_name =
+                    c_name(name).map_err(|e| format!("Invalid backup name: {e}"))?;
+                let restored = unsafe {
+                    libc::renameatx_np(
+                        directory.as_raw_fd(),
+                        quarantine.as_ptr(),
+                        directory.as_raw_fd(),
+                        original_name.as_ptr(),
+                        libc::RENAME_EXCL,
+                    )
+                };
+                if restored != 0 {
+                    let recovery_path =
+                        parent.join(std::ffi::OsStr::from_bytes(quarantine.as_bytes()));
+                    self.backups[index].path = recovery_path.clone();
+                    return Err(format!(
+                        "Cannot remove backup ({error}); it remains at {}.",
+                        recovery_path.display()
+                    ));
+                }
+                return Err(format!(
+                    "Cannot remove backup; it was restored to its original path: {error}"
+                ));
+            }
+            self.backups.remove(index);
+            directory.sync_all().map_err(|e| {
+                format!("Backup was removed, but syncing its directory failed: {e}")
+            })?;
+            Ok(())
+        }
     }
 }
 
@@ -679,6 +1151,41 @@ mod tests {
                 .unwrap(),
             Some(b"value".to_vec())
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn preserves_benign_macos_file_flags() {
+        use std::os::macos::fs::MetadataExt as _;
+
+        let (_dir, path) = fixture("original");
+        let file = OpenOptions::new().read(true).open(&path).unwrap();
+        assert_eq!(
+            unsafe { libc::fchflags(file.as_raw_fd(), libc::UF_HIDDEN) },
+            0
+        );
+
+        let (mut session, _) = FileSession::open(path.to_str().unwrap().into()).unwrap();
+        session.save("edited", false, false).unwrap();
+
+        let saved = File::open(path).unwrap().metadata().unwrap();
+        assert_ne!(saved.st_flags() & libc::UF_HIDDEN, 0);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn refuses_immutable_macos_files() {
+        let (_dir, path) = fixture("original");
+        let file = OpenOptions::new().read(true).open(&path).unwrap();
+        assert_eq!(
+            unsafe { libc::fchflags(file.as_raw_fd(), libc::UF_IMMUTABLE) },
+            0
+        );
+
+        let (mut session, _) = FileSession::open(path.to_str().unwrap().into()).unwrap();
+        assert!(session.save("edited", false, false).is_err());
+        assert_eq!(unsafe { libc::fchflags(file.as_raw_fd(), 0) }, 0);
+        assert_eq!(fs::read_to_string(path).unwrap(), "original");
     }
 
     #[test]
