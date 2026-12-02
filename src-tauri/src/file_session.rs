@@ -128,7 +128,7 @@ fn attributes(file: &File) -> Result<BTreeMap<OsString, Vec<u8>>, String> {
     Ok(result)
 }
 
-fn check_directory_safety(metadata: &Metadata) -> Result<(), String> {
+pub(crate) fn check_directory_safety(metadata: &Metadata) -> Result<(), String> {
     let uid = unsafe { libc::geteuid() };
     if metadata.uid() != uid && metadata.uid() != 0 {
         return Err("Cannot safely save in a directory owned by another user.".into());

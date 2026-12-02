@@ -179,6 +179,31 @@ label {
   overflow-wrap: anywhere;
 }
 
+.settings-content {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-group {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.settings-field {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
 .editor-status {
   border-radius: 999px;
   padding: 0.25rem 0.65rem;

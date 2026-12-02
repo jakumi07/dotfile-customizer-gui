@@ -65,6 +65,7 @@ struct Scanner<'a, F: FnMut(usize, usize)> {
     max_visits: usize,
     limited: bool,
     cancelled: &'a AtomicBool,
+    config: &'a crate::app_config::AppConfig,
     progress: F,
     last_progress: Instant,
 }
@@ -123,6 +124,7 @@ fn is_candidate_name(path: &Path) -> bool {
         ".netrc" | ".npmrc" | ".pypirc" | ".git-credentials"
     ) || name.starts_with(".dottinker-backup-")
         || name.starts_with(".dottinker-stage-")
+        || name.starts_with(".dottinker-config-")
         || name.starts_with(".dotfile-customizer-backup-")
         || name.starts_with(".dotfile-customizer-stage-")
         || ["credential", "password", "secret", "token", "cookie"]
@@ -365,12 +367,39 @@ impl<F: FnMut(usize, usize)> Scanner<'_, F> {
             self.warnings.inaccessible += 1;
             return;
         }
-        let (format, support) = classify(path);
+        let profile = self
+            .config
+            .profiles
+            .iter()
+            .filter(|profile| {
+                !profile.path_suffix.is_empty() && path_str.ends_with(&profile.path_suffix)
+            })
+            .max_by_key(|profile| profile.path_suffix.len());
+        let (format, support) = match profile {
+            Some(profile) => (
+                profile.name.as_str(),
+                if profile.settings.iter().any(|setting| setting.guided) {
+                    "guided options"
+                } else if matches!(
+                    path.extension()
+                        .and_then(|ext| ext.to_str())
+                        .map(str::to_ascii_lowercase)
+                        .as_deref(),
+                    Some("json" | "toml")
+                ) {
+                    "text and syntax check"
+                } else {
+                    "unvalidated text"
+                },
+            ),
+            None => classify(path),
+        };
         let structured = matches!(
             path.extension().and_then(|ext| ext.to_str()),
             Some("json" | "jsonc" | "yaml" | "yml" | "toml")
         );
         if looks_editable(&sample)
+            || (profile.is_some() && looks_text(&sample))
             || ((support == "guided options" || structured) && looks_text(&sample))
         {
             let location = if canonical.starts_with(&self.home) {
@@ -382,7 +411,7 @@ impl<F: FnMut(usize, usize)> Scanner<'_, F> {
             };
             self.files_seen.insert(canonical);
             self.files.push(Candidate {
-                app,
+                app: profile.map(|profile| profile.name.clone()).unwrap_or(app),
                 name: name.to_string(),
                 path: path_str.to_string(),
                 format: format.to_string(),
@@ -556,6 +585,7 @@ fn scan(
     include_system: bool,
     max_visits: usize,
     cancelled: &AtomicBool,
+    config: &crate::app_config::AppConfig,
     progress: impl FnMut(usize, usize),
 ) -> Result<ScanResult, String> {
     // System locations are opt-in: most users only want their own settings.
@@ -656,6 +686,7 @@ fn scan(
         max_visits,
         limited: false,
         cancelled,
+        config,
         progress,
         last_progress: Instant::now(),
     };
@@ -722,6 +753,7 @@ fn scan(
 pub fn scan_system(
     include_system: bool,
     cancelled: &AtomicBool,
+    config: &crate::app_config::AppConfig,
     progress: impl FnMut(usize, usize),
 ) -> Result<ScanResult, String> {
     let home = std::env::var_os("HOME")
@@ -754,6 +786,7 @@ pub fn scan_system(
         include_system,
         MAX_VISITS,
         cancelled,
+        config,
         progress,
     )?;
     result.warnings.invalid_xdg_paths += invalid_xdg;
@@ -815,10 +848,104 @@ mod tests {
                 include_system,
                 MAX_VISITS,
                 &AtomicBool::new(false),
+                &crate::app_config::AppConfig::empty(),
                 |_, _| {},
             )
             .unwrap()
         }
+    }
+
+    #[test]
+    fn custom_profiles_find_text_without_bypassing_filename_exclusions() {
+        let fixture = Fixture::new();
+        let candidate = fixture.home.join(".config/example/settings.special");
+        let excluded = fixture.home.join(".config/example/private.key");
+        let builtin = fixture.home.join(".config/kitty/kitty.conf");
+        fixture.write(&candidate, b"# empty settings\n");
+        fixture.write(&excluded, b"# sensitive\n");
+        fixture.write(&builtin, b"# empty settings\n");
+        let profile = |id: &str, suffix: &str| crate::app_config::Profile {
+            id: id.into(),
+            path_suffix: suffix.into(),
+            name: "Example".into(),
+            about: String::new(),
+            what: String::new(),
+            impact: String::new(),
+            template: crate::app_config::Template::None,
+            settings: vec![],
+        };
+        let mut config = crate::app_config::AppConfig::empty();
+        config.profiles = vec![
+            profile("special", ".special"),
+            profile("key", ".key"),
+            profile("override", "/kitty/kitty.conf"),
+        ];
+        let result = scan(
+            fixture.home.clone(),
+            fixture.etc.clone(),
+            None,
+            None,
+            None,
+            false,
+            MAX_VISITS,
+            &AtomicBool::new(false),
+            &config,
+            |_, _| {},
+        )
+        .unwrap();
+        let item = result
+            .files
+            .iter()
+            .find(|item| item.path == candidate.to_str().unwrap())
+            .unwrap();
+        assert_eq!(item.format, "Example");
+        assert_eq!(item.support, "unvalidated text");
+        assert_eq!(
+            result
+                .files
+                .iter()
+                .find(|item| item.path == builtin.to_str().unwrap())
+                .unwrap()
+                .support,
+            "unvalidated text"
+        );
+        assert!(!result
+            .files
+            .iter()
+            .any(|item| item.path == excluded.to_str().unwrap()));
+        config.profiles[0].template = crate::app_config::Template::FlatEquals;
+        config.profiles[0]
+            .settings
+            .push(crate::app_config::Setting {
+                key: "size".into(),
+                label: "Size".into(),
+                description: "".into(),
+                example: "1".into(),
+                choices: vec![],
+                guided: true,
+            });
+        let result = scan(
+            fixture.home.clone(),
+            fixture.etc.clone(),
+            None,
+            None,
+            None,
+            false,
+            MAX_VISITS,
+            &AtomicBool::new(false),
+            &config,
+            |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(
+            result
+                .files
+                .iter()
+                .find(|item| item.path == candidate.to_str().unwrap())
+                .unwrap()
+                .support,
+            "guided options"
+        );
     }
 
     #[test]
@@ -902,6 +1029,7 @@ mod tests {
             false,
             1,
             &AtomicBool::new(false),
+            &crate::app_config::AppConfig::empty(),
             |_, _| {},
         )
         .unwrap();
@@ -1116,6 +1244,7 @@ mod tests {
             true,
             MAX_VISITS,
             &cancelled,
+            &crate::app_config::AppConfig::empty(),
             |visited, found| {
                 updates.push((visited, found));
                 if visited >= 1024 {

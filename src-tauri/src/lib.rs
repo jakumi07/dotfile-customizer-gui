@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::{fs, io, path::Path};
 use tauri::{Emitter, State};
 
+mod app_config;
 mod docs;
 pub mod document;
 mod file_session;
@@ -15,6 +16,54 @@ struct ScanState(Mutex<Option<(String, Arc<AtomicBool>)>>);
 
 #[derive(Default)]
 struct EditorState(Mutex<Option<file_session::FileSession>>);
+
+#[derive(Default)]
+struct AppConfigState(Mutex<Option<app_config::ConfigStore>>);
+
+fn with_config<T>(
+    state: &AppConfigState,
+    f: impl FnOnce(&mut app_config::ConfigStore) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut store = state
+        .0
+        .lock()
+        .map_err(|e| format!("App configuration state error: {e}"))?;
+    if store.is_none() {
+        let path = app_config::config_path()?;
+        *store = Some(
+            app_config::ConfigStore::load(path.clone())
+                .map_err(|error| format!("{}: {error}", path.display()))?,
+        );
+    }
+    f(store.as_mut().ok_or("App configuration is not loaded.")?)
+}
+
+#[tauri::command]
+fn load_app_config(state: State<'_, AppConfigState>) -> Result<app_config::ConfigView, String> {
+    with_config(&state, |store| Ok(store.view()))
+}
+
+#[tauri::command]
+fn reload_app_config(state: State<'_, AppConfigState>) -> Result<app_config::ConfigView, String> {
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|e| format!("App configuration state error: {e}"))?;
+    let path = app_config::config_path()?;
+    let store = app_config::ConfigStore::load(path.clone())
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let view = store.view();
+    *guard = Some(store);
+    Ok(view)
+}
+
+#[tauri::command]
+fn save_app_config(
+    state: State<'_, AppConfigState>,
+    config: app_config::AppConfig,
+) -> Result<app_config::ConfigView, String> {
+    with_config(&state, |store| store.save(config))
+}
 
 #[tauri::command]
 fn open_editor_file(
@@ -57,11 +106,17 @@ fn validate_editor_content(state: State<'_, EditorState>, content: String) -> Re
 
 #[tauri::command]
 fn set_guided_option(
+    state: State<'_, AppConfigState>,
     kind: String,
     key: String,
     value: String,
     content: String,
 ) -> Result<String, String> {
+    if let Some(id) = kind.strip_prefix("custom:") {
+        return with_config(&state, |store| {
+            guided::set_custom_option(store.config(), id, &key, &value, &content)
+        });
+    }
     guided::set_option(&kind, &key, &value, &content)
 }
 
@@ -99,9 +154,11 @@ fn delete_editor_backup(state: State<'_, EditorState>, path: String) -> Result<(
 async fn scan_config_files(
     app: tauri::AppHandle,
     state: State<'_, ScanState>,
+    config_state: State<'_, AppConfigState>,
     scan_id: String,
     include_system: bool,
 ) -> Result<scanner::ScanResult, String> {
+    let config = with_config(&config_state, |store| Ok(store.config().clone()))?;
     let cancelled = Arc::new(AtomicBool::new(false));
     {
         let mut active = state
@@ -128,7 +185,7 @@ async fn scan_config_files(
             }
         };
         emit_progress(0, 0);
-        scanner::scan_system(include_system, &cancelled, emit_progress)
+        scanner::scan_system(include_system, &cancelled, &config, emit_progress)
     })
     .await;
     *state
@@ -376,9 +433,13 @@ pub fn run() {
     tauri::Builder::default()
         .manage(ScanState::default())
         .manage(EditorState::default())
+        .manage(AppConfigState::default())
         .manage(docs::DocCache::default())
         .invoke_handler(tauri::generate_handler![
             open_editor_file,
+            load_app_config,
+            reload_app_config,
+            save_app_config,
             save_editor_file,
             validate_editor_content,
             set_guided_option,

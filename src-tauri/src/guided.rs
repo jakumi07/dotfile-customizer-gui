@@ -233,6 +233,73 @@ fn set_flat_option(
     }
 }
 
+pub fn set_custom_option(
+    config: &crate::app_config::AppConfig,
+    id: &str,
+    key: &str,
+    value: &str,
+    input: &str,
+) -> Result<String, String> {
+    let profile = config
+        .profiles
+        .iter()
+        .find(|profile| profile.id == id)
+        .ok_or("Custom configuration type no longer exists.")?;
+    let setting = profile
+        .settings
+        .iter()
+        .find(|setting| setting.key == key && setting.guided)
+        .ok_or("This custom guided setting is not enabled.")?;
+    if profile.template != crate::app_config::Template::FlatEquals {
+        return Err("This configuration type has no guided editing template.".into());
+    }
+    crate::app_config::validate_value(value)?;
+    if !setting.choices.is_empty() && !setting.choices.iter().any(|choice| choice == value) {
+        return Err("Choose one of the configured values.".into());
+    }
+    set_custom_flat_option(key, value, input)
+}
+
+fn set_custom_flat_option(key: &str, value: &str, input: &str) -> Result<String, String> {
+    if input.len() as u64 > crate::file_session::MAX_BYTES
+        || input.contains('\0')
+        || input.contains('\r') && (input.replace("\r\n", "").contains(['\r', '\n']))
+    {
+        return Err("Guided editing requires a text file with consistent line endings within the size limit.".into());
+    }
+    for line in input.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (name, existing) = line
+            .split_once('=')
+            .ok_or("This file is not a simple flat key=value document; use direct editing.")?;
+        if name.trim().is_empty()
+            || !name
+                .trim()
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+            || matches!(
+                name.trim().to_ascii_lowercase().as_str(),
+                "include" | "source"
+            )
+            || line.ends_with('\\')
+        {
+            return Err(
+                "This file is not a simple flat key=value document; use direct editing.".into(),
+            );
+        }
+        if name.trim() == key {
+            let range = value_range(existing, &['#'])?;
+            crate::app_config::validate_value(&existing[range])
+                .map_err(|_| "The existing value uses unsupported syntax; use direct editing.")?;
+        }
+    }
+    let newline = if input.contains("\r\n") { "\r\n" } else { "\n" };
+    set_flat_option("custom", key, value, input, newline)
+}
+
 fn set_git_option(key: &str, value: &str, input: &str) -> Result<String, String> {
     if value.trim() != value
         || value.is_empty()
@@ -657,6 +724,50 @@ fn set_toml_option(kind: &str, key: &str, value: &str, input: &str) -> Result<St
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_flat_edits_preserve_comments_and_refuse_ambiguous_documents() {
+        assert_eq!(
+            set_custom_flat_option("volume", "20", "# header\r\nvolume = 10 # keep\r\n").unwrap(),
+            "# header\r\nvolume = 20 # keep\r\n"
+        );
+        assert!(set_custom_flat_option("volume", "20", "volume=1\nvolume=2\n").is_err());
+        assert!(set_custom_flat_option("volume", "20", "[section]\nvolume=1\n").is_err());
+        assert!(set_custom_flat_option("volume", "20", "include=other\n").is_err());
+        assert!(set_custom_flat_option("volume", "20", "volume=\"10\"\n").is_err());
+        assert!(set_custom_flat_option("volume", "20", "volume=1\r\nx=2\n").is_err());
+    }
+
+    #[test]
+    fn custom_guided_options_require_saved_enabled_settings_and_valid_choices() {
+        use crate::app_config::{AppConfig, Profile, Setting, Template};
+        let mut config = AppConfig::empty();
+        config.profiles.push(Profile {
+            id: "example".into(),
+            path_suffix: ".special".into(),
+            name: "Example".into(),
+            about: "".into(),
+            what: "".into(),
+            impact: "".into(),
+            template: Template::FlatEquals,
+            settings: vec![Setting {
+                key: "volume".into(),
+                label: "Volume".into(),
+                description: "".into(),
+                example: "20".into(),
+                choices: vec!["10".into(), "20".into()],
+                guided: true,
+            }],
+        });
+        assert_eq!(
+            set_custom_option(&config, "example", "volume", "20", "volume=10\n").unwrap(),
+            "volume=20\n"
+        );
+        assert!(set_custom_option(&config, "example", "volume", "30", "").is_err());
+        assert!(set_custom_option(&config, "example", "volume", "20\nother=1", "").is_err());
+        assert!(set_custom_option(&config, "example", "unknown", "20", "").is_err());
+        config.profiles[0].settings[0].guided = false;
+        assert!(set_custom_option(&config, "example", "volume", "20", "").is_err());
+    }
     #[test]
     fn new_formats_stage_documented_settings() {
         let cases = [

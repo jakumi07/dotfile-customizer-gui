@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { emptyConfig, profileForPath, type AppConfig } from "./appConfig";
 
 export type Kind = "none" | "kitty" | "konsole" | "alacritty" | "gtk3" | "git" | "starship" | "dunst"
   | "helix" | "yazi" | "atuin" | "rustfmt" | "cargo" | "journald" | "logind" | "resolved" | "timesyncd" | "coredump"
@@ -176,7 +177,7 @@ const references: Record<Exclude<Kind, "none">, string> = {
   mpv: "https://mpv.io/manual/stable/",
 };
 
-const kindLabels: Record<Kind, string> = {
+export const kindLabels: Record<Kind, string> = {
   none: "None / unsupported", kitty: "Kitty configuration", konsole: "Konsole profile",
   alacritty: "Alacritty TOML", gtk3: "GTK 3 settings", git: "Git configuration",
   starship: "Starship prompt", dunst: "Dunst notifications",
@@ -214,21 +215,32 @@ export function detectedKind(path: string): Kind {
   return "none";
 }
 
-export default function GuidedPanel({ path, content, disabled, onChange, onError, onBusyChange }: {
-  path: string; content: string; disabled: boolean; onChange: (content: string) => void; onError: (error: string) => void; onBusyChange: (busy: boolean) => void;
+export default function GuidedPanel({ path, content, disabled, onChange, onError, onBusyChange, config = emptyConfig() }: {
+  path: string; content: string; disabled: boolean; onChange: (content: string) => void; onError: (error: string) => void; onBusyChange: (busy: boolean) => void; config?: AppConfig;
 }) {
-  const [kind, setKind] = useState<Kind>(detectedKind(path));
+  const profile = profileForPath(config, path);
+  const [kind, setKind] = useState<string>(profile ? (profile.settings.some((setting) => setting.guided) ? `custom:${profile.id}` : "none") : detectedKind(path));
   const [search, setSearch] = useState("");
   const [kindSearch, setKindSearch] = useState("");
   const [selected, setSelected] = useState("");
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
-  const items = kind === "none" ? [] : catalogs[kind].filter((option) =>
+  const customProfile = config.profiles.find((entry) => `custom:${entry.id}` === kind);
+  const builtinKind = kind in catalogs ? kind as Exclude<Kind, "none"> : null;
+  const allOptions: Option[] = customProfile
+    ? customProfile.settings.filter((item) => item.guided).map((item) => ({ ...item, choices: item.choices.length ? item.choices : undefined }))
+    : builtinKind ? catalogs[builtinKind].map((item) => {
+      const override = config.settingHelp.find((entry) => entry.kind === builtinKind && entry.key === item.key);
+      return override ? { ...item, label: override.label, description: override.description } : item;
+    }) : [];
+  const items = allOptions.filter((option) =>
     `${option.label} ${option.key} ${option.description}`.toLowerCase().includes(search.toLowerCase()));
-  const option = kind === "none" ? undefined : catalogs[kind].find((item) => item.key === selected);
-  const filteredKinds = (Object.keys(kindLabels) as Kind[]).filter((entry) =>
-    `${entry} ${kindLabels[entry]}`.toLowerCase().includes(kindSearch.toLowerCase()));
-  const keyName = option?.key.split(".").pop() ?? "";
+  const option = allOptions.find((item) => item.key === selected);
+  const labels: Record<string, string> = { ...kindLabels };
+  for (const entry of config.profiles.filter((item) => item.settings.some((setting) => setting.guided))) labels[`custom:${entry.id}`] = entry.name;
+  const filteredKinds = Object.keys(labels).filter((entry) =>
+    `${entry} ${labels[entry]}`.toLowerCase().includes(kindSearch.toLowerCase()));
+  const keyName = customProfile ? option?.key ?? "" : option?.key.split(".").pop() ?? "";
   const matches = option ? content.split(/\r?\n/).flatMap((line, index) => {
     const text = line.trim();
     if (text.startsWith("#") || text.startsWith(";")) return [];
@@ -260,9 +272,9 @@ export default function GuidedPanel({ path, content, disabled, onChange, onError
       </div>
       <div className="field">
         <label htmlFor="guided-kind">Configuration type</label>
-        <select id="guided-kind" value={kind} disabled={disabled || busy} onChange={(e) => { setKind(e.target.value as Kind); setSelected(""); }}>
-          {!filteredKinds.includes(kind) && <option value={kind}>{kindLabels[kind]} (current)</option>}
-          {filteredKinds.map((entry) => <option key={entry} value={entry}>{kindLabels[entry]}</option>)}
+        <select id="guided-kind" value={kind} disabled={disabled || busy} onChange={(e) => { setKind(e.target.value); setSelected(""); }}>
+          {!filteredKinds.includes(kind) && <option value={kind}>{labels[kind] ?? kind} (current)</option>}
+          {filteredKinds.map((entry) => <option key={entry} value={entry}>{labels[entry]}</option>)}
         </select>
       </div>
     </div>
@@ -305,7 +317,7 @@ export default function GuidedPanel({ path, content, disabled, onChange, onError
           <button type="button" disabled={disabled || busy} onClick={apply}>Add or update setting</button>
         </div>
       </div>}
-      <p className="guided-reference">Reference: {references[kind]}</p>
+      {builtinKind && <p className="guided-reference">Reference: {references[builtinKind]}</p>}
     </>}
   </section>;
 }
