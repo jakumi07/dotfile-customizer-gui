@@ -1,16 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
-import { type Option } from "./GuidedPanel";
 import { parseSettingLine } from "./settingLine";
-import { emptyConfig, formatForPath, profileForPath, type AppConfig } from "./appConfig";
+import { emptyConfig, formatForPath, profileForPath, type AppConfig, type FormatOption } from "./appConfig";
 import { jsonSettingLines } from "./jsonSettingLine";
 
 export type SettingHelp = { key: string; value: string; what: string | null; effect: string | null; source: string | null };
 
-function effectOf(option: Option): string {
+function effectOf(option: FormatOption): string {
   if (option.choices) return `Accepted values: ${option.choices.join(", ")}.`;
-  if (option.type === "color") return "Accepts a color such as #rrggbb; changing it recolors the affected element.";
-  if (option.type === "number") return `Accepts a number from ${option.min} to ${option.max}.`;
-  return `Accepts free-form text, for example "${option.example}".`;
+  if (option.valueType === "boolean") return "Accepted values: true, false.";
+  if (option.valueType === "color") return "Accepts a color such as #rrggbb; changing it recolors the affected element.";
+  if (option.valueType === "integer" || option.valueType === "number") {
+    const type = option.valueType === "integer" ? "whole number" : "number";
+    if (option.min !== undefined && option.max !== undefined) return `Accepts a ${type} from ${option.min} to ${option.max}.`;
+    if (option.min !== undefined) return `Accepts a ${type} of at least ${option.min}.`;
+    if (option.max !== undefined) return `Accepts a ${type} of at most ${option.max}.`;
+    return `Accepts a ${type}.`;
+  }
+  return `Accepts text, for example "${option.example}".`;
 }
 
 /** Resolves help for the setting on a line: built-in catalog first, then local man pages. */

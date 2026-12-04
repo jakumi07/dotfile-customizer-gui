@@ -56,6 +56,24 @@ describe("editor workflow", () => {
     expect((await lookupSettingHelp("/home/u/settings.special", "volume=10", 0, config))?.what).toBe("Custom volume help");
   });
 
+  it("describes imported JSON value types and optional bounds accurately", async () => {
+    const config = emptyConfig();
+    config.formats.push({
+      id: "json-example", label: "JSON example", reference: "", scanLabel: "JSON example", syntax: "json",
+      matches: [{ suffix: "/example-settings.json" }],
+      options: [
+        { key: "editor.enabled", label: "Enabled", description: "Enable editor", example: "true", valueType: "boolean" },
+        { key: "editor.limit", label: "Limit", description: "Limit", example: "1", valueType: "integer", min: 0 },
+        { key: "editor.scale", label: "Scale", description: "Scale", example: "1.5", valueType: "number" },
+      ],
+    });
+    const path = "/tmp/example-settings.json";
+    const content = '{\n  "editor": {\n    "enabled": true,\n    "limit": 1,\n    "scale": 1.5\n  }\n}';
+    expect((await lookupSettingHelp(path, content, 2, config))?.effect).toBe("Accepted values: true, false.");
+    expect((await lookupSettingHelp(path, content, 3, config))?.effect).toBe("Accepts a whole number of at least 0.");
+    expect((await lookupSettingHelp(path, content, 4, config))?.effect).toBe("Accepts a number.");
+  });
+
   it("allows selecting a manual-only custom guided type without matching every path", async () => {
     mocks.configInvoke.mockResolvedValue({
       path: "/tmp/config.json",
