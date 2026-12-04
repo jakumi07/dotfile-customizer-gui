@@ -66,6 +66,39 @@ fn save_app_config(
 }
 
 #[tauri::command]
+fn export_app_config(state: State<'_, AppConfigState>) -> Result<app_config::ConfigExport, String> {
+    with_config(&state, |store| store.export_config())
+}
+
+#[tauri::command]
+fn preview_app_config_import(
+    state: State<'_, AppConfigState>,
+    baseline_id: u64,
+    content: String,
+) -> Result<app_config::ImportPreview, String> {
+    with_config(&state, |store| store.preview_import(baseline_id, &content))
+}
+
+#[tauri::command]
+fn confirm_app_config_import(
+    state: State<'_, AppConfigState>,
+    baseline_id: u64,
+    preview_id: u64,
+) -> Result<app_config::ConfigView, String> {
+    with_config(&state, |store| {
+        store.confirm_import(baseline_id, preview_id)
+    })
+}
+
+#[tauri::command]
+fn cancel_app_config_import(
+    state: State<'_, AppConfigState>,
+    preview_id: u64,
+) -> Result<(), String> {
+    with_config(&state, |store| store.cancel_import(preview_id))
+}
+
+#[tauri::command]
 fn open_editor_file(
     state: State<'_, EditorState>,
     path: String,
@@ -442,6 +475,10 @@ pub fn run() {
             load_app_config,
             reload_app_config,
             save_app_config,
+            export_app_config,
+            preview_app_config_import,
+            confirm_app_config_import,
+            cancel_app_config_import,
             save_editor_file,
             validate_editor_content,
             set_guided_option,

@@ -75,6 +75,8 @@ pub struct FileSession {
     content: String,
     syntax: Option<&'static str>,
     backups: Vec<Backup>,
+    #[cfg(test)]
+    pub(crate) fail_backup_for_test: bool,
 }
 
 struct Backup {
@@ -528,6 +530,8 @@ impl FileSession {
                 content,
                 syntax,
                 backups: Vec::new(),
+                #[cfg(test)]
+                fail_backup_for_test: false,
             },
             view,
         ))
@@ -551,6 +555,10 @@ impl FileSession {
             return Err("The file changed while checking it. Reload before saving.".into());
         }
         Ok(file)
+    }
+
+    pub fn check_unchanged(&self) -> Result<(), String> {
+        self.check_current().map(|_| ())
     }
 
     pub fn validate(&self, content: &str) -> Result<(), String> {
@@ -712,6 +720,10 @@ impl FileSession {
         self.check_current()?;
 
         let backup_path = if backup {
+            #[cfg(test)]
+            if self.fail_backup_for_test {
+                return Err("Cannot create backup: simulated backup failure.".into());
+            }
             #[cfg(target_os = "linux")]
             {
                 let mut saved = Builder::new()
