@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emptyConfig, formatForPath, profileForPath, type AppConfig } from "./appConfig";
+import { jsonSettingLines } from "./jsonSettingLine";
 
 export type Option = { key: string; label: string; description: string; example: string; choices?: string[]; type?: string; min?: number; max?: number; step?: string };
 
@@ -32,7 +33,9 @@ export default function GuidedPanel({ path, content, disabled, onChange, onError
   const filteredKinds = Object.keys(labels).filter((entry) =>
     `${entry} ${labels[entry]}`.toLowerCase().includes(kindSearch.toLowerCase()));
   const keyName = customProfile ? option?.key ?? "" : option?.key.split(".").pop() ?? "";
+  const jsonLines = builtin?.syntax === "json" ? jsonSettingLines(content) : null;
   const matches = option ? content.split(/\r?\n/).flatMap((line, index) => {
+    if (jsonLines) return jsonLines.get(index)?.fullKey === option.key ? [`${index + 1}: ${line}`] : [];
     const text = line.trim();
     if (text.startsWith("#") || text.startsWith(";")) return [];
     const tail = (builtin?.syntax === "git" ? text.toLowerCase().startsWith(keyName.toLowerCase()) : text.startsWith(keyName)) ? text.slice(keyName.length) : "";

@@ -1130,6 +1130,58 @@ mod tests {
     }
 
     #[test]
+    fn json_format_classification_respects_custom_profile_precedence() {
+        let fixture = Fixture::new();
+        let candidate = fixture.home.join(".config/example/claude.json");
+        fixture.write(&candidate, b"{\"enabled\":true}");
+        let mut config = crate::app_config::AppConfig::defaults().unwrap();
+        let mut format = config.formats[0].clone();
+        format.syntax = crate::app_config::Syntax::Json;
+        format.scan_label = "JSON guided".into();
+        format.matches = vec![crate::app_config::FormatMatch {
+            suffix: "/claude.json".into(),
+            component: None,
+        }];
+        config.formats.push(format);
+        assert_eq!(
+            classify(&candidate, &config),
+            ("JSON guided", "guided options")
+        );
+        config.profiles.push(crate::app_config::Profile {
+            id: "override".into(),
+            path_suffix: "/claude.json".into(),
+            name: "Custom".into(),
+            about: String::new(),
+            what: String::new(),
+            impact: String::new(),
+            template: crate::app_config::Template::None,
+            settings: vec![],
+        });
+        let result = scan(
+            fixture.home.clone(),
+            fixture.etc.clone(),
+            None,
+            None,
+            None,
+            false,
+            MAX_VISITS,
+            &AtomicBool::new(false),
+            &config,
+            |_, _| {},
+        )
+        .unwrap();
+        let file = result
+            .files
+            .iter()
+            .find(|file| file.path == candidate.to_str().unwrap())
+            .unwrap();
+        assert_eq!(
+            (file.format.as_str(), file.support.as_str()),
+            ("Custom", "text and syntax check")
+        );
+    }
+
+    #[test]
     fn respects_xdg_overrides_and_reports_invalid_values() {
         let fixture = Fixture::new();
         let custom = fixture.base.join("custom-config");

@@ -1,6 +1,8 @@
 use crate::app_config::{AllowedChars, AppConfig, FormatOption, Syntax, ValueType};
 use crate::document::SourceDocument;
 
+mod json;
+
 pub fn validate_format_value(option: &FormatOption, value: &str) -> Result<(), String> {
     if value.trim() != value
         || value.is_empty()
@@ -65,6 +67,13 @@ pub fn validate_configured_value(
     value: &str,
 ) -> Result<(), String> {
     validate_format_value(option, value)?;
+    if syntax == Syntax::Json && option.value_type == ValueType::Number {
+        let parsed: serde_json::Value =
+            serde_json::from_str(value).map_err(|_| "Enter a valid JSON number.")?;
+        if !parsed.is_number() {
+            return Err("Enter a valid JSON number.".into());
+        }
+    }
     if matches!(syntax, Syntax::SectionComment | Syntax::Mako | Syntax::Mpv)
         && value.contains(['#', '"', '\\'])
     {
@@ -391,6 +400,9 @@ pub fn set_configured_option(
         .find(|option| option.key == key)
         .ok_or("This guided setting is not configured.")?;
     validate_configured_value(format.syntax, option, value)?;
+    if format.syntax == Syntax::Json {
+        return json::set_option(option, value, input);
+    }
     if format.syntax == Syntax::Toml {
         return set_toml_option(option, key, value, input);
     }

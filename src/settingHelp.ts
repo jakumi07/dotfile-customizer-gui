@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { type Option } from "./GuidedPanel";
 import { parseSettingLine } from "./settingLine";
 import { emptyConfig, formatForPath, profileForPath, type AppConfig } from "./appConfig";
+import { jsonSettingLines } from "./jsonSettingLine";
 
 export type SettingHelp = { key: string; value: string; what: string | null; effect: string | null; source: string | null };
 
@@ -14,14 +15,17 @@ function effectOf(option: Option): string {
 
 /** Resolves help for the setting on a line: built-in catalog first, then local man pages. */
 export async function lookupSettingHelp(path: string, content: string, lineIndex: number, config: AppConfig = emptyConfig()): Promise<SettingHelp | null> {
-  const line = parseSettingLine(content, lineIndex);
-  if (!line) return null;
   const profile = profileForPath(config, path);
+  const format = formatForPath(config, path);
+  const isJson = !profile && format?.syntax === "json";
+  const line = isJson ? jsonSettingLines(content).get(lineIndex) : parseSettingLine(content, lineIndex);
+  if (!line) return null;
   const custom = profile?.settings.find((item) => item.key === line.fullKey || item.key === line.key);
   if (custom) return { key: line.fullKey, value: line.value, what: custom.description || null, effect: custom.choices.length ? `Accepted values: ${custom.choices.join(", ")}.` : null, source: "Custom configuration" };
-  const options = formatForPath(config, path)?.options ?? [];
-  const option = options.find((item) => item.key === line.fullKey) ?? options.find((item) => item.key === line.key);
+  const options = format?.options ?? [];
+  const option = options.find((item) => item.key === line.fullKey) ?? (!isJson ? options.find((item) => item.key === line.key) : undefined);
   if (option) return { key: line.fullKey, value: line.value, what: option.description, effect: effectOf(option), source: "App configuration" };
+  if (isJson) return null;
   let doc: string | null = null;
   try {
     doc = await invoke<string | null>("lookup_setting_doc", { path, key: line.key });

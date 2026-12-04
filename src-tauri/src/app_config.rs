@@ -55,6 +55,7 @@ pub enum Syntax {
     SectionSystemd,
     Git,
     Toml,
+    Json,
     Mako,
     Mpv,
 }
@@ -275,6 +276,13 @@ impl AppConfig {
                         ));
                     }
                 }
+                if format.syntax == Syntax::Json
+                    && (option.section.is_some()
+                        || option.field.is_some()
+                        || option.value_type == ValueType::Color)
+                {
+                    return Err(format!("Invalid JSON option metadata for {}.", option.key));
+                }
                 if option
                     .input_type
                     .as_deref()
@@ -299,6 +307,16 @@ impl AppConfig {
                 for choice in &option.choices {
                     crate::guided::validate_configured_value(format.syntax, &unrestricted, choice)
                         .map_err(|error| format!("Invalid choice for {}: {error}", option.key))?;
+                }
+            }
+            if format.syntax == Syntax::Json {
+                for key in &keys {
+                    if key
+                        .match_indices('.')
+                        .any(|(index, _)| keys.contains(&key[..index].to_string()))
+                    {
+                        return Err(format!("Conflicting JSON option path: {key}."));
+                    }
                 }
             }
         }
