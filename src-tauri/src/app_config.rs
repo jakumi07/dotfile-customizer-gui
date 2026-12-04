@@ -1089,6 +1089,55 @@ mod tests {
     }
 
     #[test]
+    fn imported_json_format_can_be_detected_and_used_for_guided_editing() {
+        let (_dir, mut store, exported) = exported_store();
+        let mut candidate = exported.config.clone();
+        candidate.formats.push(
+            serde_json::from_value(serde_json::json!({
+                "id": "example-json",
+                "label": "Example JSON",
+                "reference": "Example documentation",
+                "scanLabel": "Example JSON",
+                "syntax": "json",
+                "matches": [{"suffix": "/example-agent-settings.json"}],
+                "options": [{
+                    "key": "editor.enabled",
+                    "label": "Enable editor",
+                    "description": "Enables the editor.",
+                    "example": "true",
+                    "valueType": "boolean"
+                }]
+            }))
+            .unwrap(),
+        );
+        let preview = store
+            .preview_import(exported.baseline_id, &json(&candidate))
+            .unwrap();
+        assert!(preview.can_apply, "{:?}", preview.conflicts);
+        let saved = store
+            .confirm_import(exported.baseline_id, preview.preview_id)
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(&saved.config.formats[..exported.config.formats.len()]).unwrap(),
+            serde_json::to_value(&exported.config.formats).unwrap()
+        );
+        let format = saved
+            .config
+            .format_for_path("/home/user/example-agent-settings.json")
+            .unwrap();
+        assert_eq!(format.options[0].description, "Enables the editor.");
+        let edited = crate::guided::set_configured_option(
+            &saved.config,
+            &format.id,
+            "editor.enabled",
+            "true",
+            "{\n  \"editor\": {\"enabled\": false}\n}\n",
+        )
+        .unwrap();
+        assert_eq!(edited, "{\n  \"editor\": {\"enabled\": true}\n}\n");
+    }
+
+    #[test]
     fn import_preview_adds_only_new_entries_and_persists_with_backup() {
         let (dir, mut store, exported) = exported_store();
         let mut candidate = exported.config.clone();

@@ -204,6 +204,38 @@ label {
   margin: 1rem 0;
 }
 
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: #000b;
+}
+
+.import-dialog {
+  width: min(100%, 48rem);
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 1.5rem;
+  border: 1px solid #718373;
+  border-radius: 6px;
+  background: #202720;
+}
+
+.import-prompt, .import-upload {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.import-prompt textarea {
+  width: 100%;
+  resize: vertical;
+}
+
 .editor-status {
   border-radius: 999px;
   padding: 0.25rem 0.65rem;
