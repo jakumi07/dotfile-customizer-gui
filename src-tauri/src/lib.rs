@@ -71,6 +71,29 @@ fn export_app_config(state: State<'_, AppConfigState>) -> Result<app_config::Con
 }
 
 #[tauri::command]
+async fn save_app_config_export(
+    state: State<'_, AppConfigState>,
+    baseline_id: u64,
+) -> Result<Option<String>, String> {
+    let selected = rfd::AsyncFileDialog::new()
+        .set_title("Export DotTinker configuration")
+        .set_file_name("dottinker-config.json")
+        .add_filter("JSON", &["json"])
+        .save_file()
+        .await;
+    let Some(file) = selected else {
+        return Ok(None);
+    };
+    let path = file.path();
+    let displayed = path
+        .to_str()
+        .ok_or("The selected export path is not valid UTF-8.")?
+        .to_owned();
+    with_config(&state, |store| store.save_export(baseline_id, path))?;
+    Ok(Some(displayed))
+}
+
+#[tauri::command]
 fn preview_app_config_import(
     state: State<'_, AppConfigState>,
     baseline_id: u64,
@@ -476,6 +499,7 @@ pub fn run() {
             reload_app_config,
             save_app_config,
             export_app_config,
+            save_app_config_export,
             preview_app_config_import,
             confirm_app_config_import,
             cancel_app_config_import,

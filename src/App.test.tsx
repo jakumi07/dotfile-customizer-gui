@@ -6,8 +6,9 @@ import { detectedKind } from "./GuidedPanel";
 import { lookupSettingHelp } from "./settingHelp";
 import { emptyConfig } from "./appConfig";
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), configInvoke: vi.fn(), onClose: vi.fn() }));
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), configInvoke: vi.fn(), saveExport: vi.fn(), onClose: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (command: string, args?: unknown) =>
+  command === "save_app_config_export" ? mocks.saveExport(args) :
   command === "load_app_config" || command === "reload_app_config" || command === "save_app_config"
     ? mocks.configInvoke(command, args) : mocks.invoke(command, args) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn().mockResolvedValue(() => {}) }));
@@ -21,6 +22,7 @@ beforeEach(() => {
     path: "/home/user/.config/dottinker/config.json",
     config: emptyConfig(),
   });
+  mocks.saveExport.mockReset().mockResolvedValue("/tmp/dottinker-config.json");
   mocks.onClose.mockReset().mockResolvedValue(() => {});
   mocks.invoke.mockImplementation((command: string) => {
     if (command === "open_editor_file") return Promise.resolve({
@@ -35,29 +37,14 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
-const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
-const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  for (const [key, descriptor] of [
-    ["createObjectURL", originalCreateObjectURL],
-    ["revokeObjectURL", originalRevokeObjectURL],
-  ] as const) {
-    if (descriptor) Object.defineProperty(URL, key, descriptor);
-    else Reflect.deleteProperty(URL, key);
-  }
 });
 
 function renderApp() {
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: /Manual path/ }));
-}
-
-function stubConfigDownloads() {
-  Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:config-export") });
-  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
-  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 }
 
 describe("editor workflow", () => {
@@ -104,7 +91,6 @@ describe("editor workflow", () => {
     };
 
     async function openDialog() {
-      stubConfigDownloads();
       const settingsTab = screen.queryByRole("tab", { name: "App settings" });
       if (settingsTab) fireEvent.click(settingsTab);
       else fireEvent.click(screen.getByRole("button", { name: /App settings/ }));
@@ -115,7 +101,7 @@ describe("editor workflow", () => {
 
     async function exportCurrentConfiguration() {
       fireEvent.click(screen.getByRole("button", { name: "Export current configuration" }));
-      await screen.findByText(/Export ready/);
+      await screen.findByText(/Export saved to/);
     }
 
     async function uploadConfiguration(contents = importText()) {
@@ -148,6 +134,7 @@ describe("editor workflow", () => {
       await openDialog();
       await exportCurrentConfiguration();
       expect(mocks.invoke).toHaveBeenCalledWith("export_app_config", undefined);
+      expect(mocks.saveExport).toHaveBeenCalledWith({ baselineId: 31 });
       fireEvent.click(screen.getByRole("button", { name: "Copy prompt" }));
 
       await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
@@ -156,6 +143,26 @@ describe("editor workflow", () => {
       expect(copiedPrompt).not.toContain(privateContents);
       expect(mocks.invoke).not.toHaveBeenCalledWith("preview_app_config_import", expect.anything());
       vi.unstubAllGlobals();
+    });
+
+    it("keeps upload disabled when saving is cancelled or fails and permits retry", async () => {
+      mocks.invoke.mockImplementation((command: string) => {
+        if (command === "export_app_config") return Promise.resolve({ baselineId: 32, config: emptyConfig() });
+        throw new Error(`Unexpected command: ${command}`);
+      });
+      mocks.saveExport.mockResolvedValueOnce(null).mockRejectedValueOnce("File exists").mockResolvedValueOnce("/tmp/new-config.json");
+      render(<App />);
+      await openDialog();
+      const upload = screen.getByLabelText("Upload modified configuration") as HTMLInputElement;
+      fireEvent.click(screen.getByRole("button", { name: "Export current configuration" }));
+      await screen.findByText(/Export cancelled/);
+      expect(upload.disabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Export current configuration" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("File exists");
+      expect(upload.disabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Export current configuration" }));
+      await screen.findByText(/Export saved to/);
+      expect(upload.disabled).toBe(false);
     });
 
     it("reviews additions and conflicts before cancelling an import", async () => {
@@ -266,7 +273,6 @@ describe("editor workflow", () => {
       const prompt = (screen.getByLabelText("Prompt for your agent") as HTMLTextAreaElement).value;
       expect(prompt).toContain("terminal.newterm");
       expect(prompt).not.toContain("/home/user/.config/new-terminal");
-      stubConfigDownloads();
       await exportCurrentConfiguration();
       await uploadConfiguration(uploaded);
       await screen.findByText(/profile: new-terminal/);
@@ -302,7 +308,6 @@ describe("editor workflow", () => {
       const source = await screen.findByLabelText("File contents");
       fireEvent.change(source, { target: { value: "private unsaved value=true\n" } });
       fireEvent.click(screen.getByRole("tab", { name: "App settings" }));
-      stubConfigDownloads();
       const opener = await screen.findByRole("button", { name: "Export or import app configuration" });
       opener.focus();
       fireEvent.click(opener);

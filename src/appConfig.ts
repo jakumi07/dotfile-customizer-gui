@@ -107,6 +107,7 @@ export function validateImportUpload(contents: string): void {
 /**
  * Import contract for the settings UI:
  * 1. Export returns the full version-2 config plus a public, process-local baseline ID.
+ *    Save that baseline to a new file through the native save dialog.
  * 2. Preview accepts the complete edited JSON. The client checks JavaScript regex
  *    compatibility; Rust validates its supported regex syntax, schema, and limits
  *    authoritatively, then returns additions/conflicts without saving.
@@ -121,6 +122,10 @@ export async function exportAppConfig(): Promise<ConfigExport> {
   const exported = await invoke<ConfigExport>("export_app_config");
   validateConfig(exported.config);
   return exported;
+}
+
+export function saveAppConfigExport(baselineId: number): Promise<string | null> {
+  return invoke<string | null>("save_app_config_export", { baselineId });
 }
 
 export async function previewAppConfigImport(

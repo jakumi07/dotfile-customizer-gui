@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  cancelAppConfigImport, confirmAppConfigImport, exportAppConfig, previewAppConfigImport,
+  cancelAppConfigImport, confirmAppConfigImport, exportAppConfig, previewAppConfigImport, saveAppConfigExport,
   type ConfigExport, type ConfigView, type ImportPreview,
 } from "./appConfig";
 
@@ -58,15 +58,13 @@ export default function ConfigImportDialog({ filename, onClose, onApplied }: Pro
       await discardPreview();
       setBaseline(null);
       const result = await exportAppConfig();
-      const url = URL.createObjectURL(new Blob([JSON.stringify(result.config, null, 2) + "\n"], { type: "application/json" }));
-      try {
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "dottinker-config.json";
-        link.click();
-      } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      const path = await saveAppConfigExport(result.baselineId);
+      if (!path) {
+        setStatus("Export cancelled. Choose a location to continue.");
+        return;
+      }
       setBaseline(result);
-      setStatus("Export ready. Give the file and prompt to your agent, then upload the complete modified file.");
+      setStatus(`Export saved to ${path}. Give the file and prompt to your agent, then upload the complete modified file.`);
     } catch (err) { setError(`Could not export configuration: ${String(err)}. If the file changed on disk, cancel and reload app settings before exporting again.`); }
     finally { setBusy(""); }
   };
@@ -108,6 +106,7 @@ export default function ConfigImportDialog({ filename, onClose, onApplied }: Pro
       <h2 id="import-title">Extend DotTinker configuration</h2>
       <p>Export your current DotTinker configuration, give it and this prompt to your own AI agent, then upload the complete modified JSON for review.</p>
       <p>You control what you share. The export can contain sensitive custom metadata. DotTinker does not contact an AI service or send files over the network.</p>
+      <p>Choose a new filename; existing files are not overwritten.</p>
       <button type="button" disabled={!!busy} onClick={() => void exportConfig()}>Export current configuration</button>
       <label className="import-prompt">Prompt for your agent
         <textarea readOnly value={prompt} rows={10} />

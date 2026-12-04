@@ -625,6 +625,35 @@ impl ConfigStore {
         })
     }
 
+    pub fn save_export(&self, baseline_id: u64, path: &Path) -> Result<(), String> {
+        self.check_unchanged()?;
+        let (current_id, baseline) = self
+            .export_baseline
+            .as_ref()
+            .ok_or("Export the current configuration first.")?;
+        if *current_id != baseline_id || !configs_equal(&self.config, baseline) {
+            return Err("The configuration export is stale; export it again.".into());
+        }
+        if !path.is_absolute() || path.file_name().is_none() {
+            return Err("Choose an absolute filename for the export.".into());
+        }
+        let parent = path.parent().ok_or("Invalid export location.")?;
+        let content =
+            serde_json::to_string_pretty(baseline).map_err(|error| error.to_string())? + "\n";
+        let mut file = tempfile::NamedTempFile::new_in(parent)
+            .map_err(|error| format!("Could not create export: {error}"))?;
+        file.write_all(content.as_bytes())
+            .and_then(|_| file.as_file().sync_all())
+            .map_err(|error| format!("Could not write export: {error}"))?;
+        file.persist_noclobber(path).map_err(|error| {
+            format!(
+                "Could not save export (choose a new filename if it already exists): {}",
+                error.error
+            )
+        })?;
+        Ok(())
+    }
+
     pub fn preview_import(
         &mut self,
         baseline_id: u64,
@@ -1135,6 +1164,41 @@ mod tests {
         )
         .unwrap();
         assert_eq!(edited, "{\n  \"editor\": {\"enabled\": true}\n}\n");
+    }
+
+    #[test]
+    fn export_saves_only_fresh_baselines_without_overwriting_files() {
+        let (dir, mut store, exported) = exported_store();
+        let destination = dir.path().join("export.json");
+        store
+            .save_export(exported.baseline_id, &destination)
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(&destination).unwrap(),
+            serde_json::to_string_pretty(&exported.config).unwrap() + "\n"
+        );
+        assert!(store
+            .save_export(exported.baseline_id, &destination)
+            .is_err());
+        assert_eq!(
+            fs::read_to_string(&destination).unwrap(),
+            serde_json::to_string_pretty(&exported.config).unwrap() + "\n"
+        );
+        let next = store.export_config().unwrap();
+        assert!(store
+            .save_export(exported.baseline_id, &dir.path().join("stale.json"))
+            .is_err());
+        assert!(store
+            .save_export(next.baseline_id, Path::new("relative.json"))
+            .is_err());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(destination).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
     }
 
     #[test]

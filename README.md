@@ -93,7 +93,7 @@ Results are **candidates**, not a complete list or a guarantee of safe editing. 
 
 Manual definition-editing controls have been replaced by a reviewed import workflow. Existing custom definitions and descriptions remain active. Choose **Add guided support** beside a scanned result without guided options, or **Export or import app configuration** in App settings:
 
-1. Export the current DotTinker configuration. Copy the prompt and give it and the export to your own AI agent.
+1. Export the current DotTinker configuration to a new file (existing files are not overwritten). Copy the prompt and give it and the export to your own AI agent.
 2. Upload the complete modified JSON. Review the additions, conflicts and limitations; choose **Apply additions** or **Cancel**. Scan again after applying to refresh support labels.
 
 You decide what to share; an export may contain sensitive custom metadata. The filename-specific prompt does not include the target file's contents or full path, and DotTinker makes no AI calls. Imports are limited to 2 MiB, must preserve existing entries and their order unchanged, and reject detected conflicts. Regular-expression overlap cannot be proven, and schema validation does not establish that definitions are factually correct or safe for an application. Check the agent's references and preview carefully. If the configuration changes after export, export again. Unsupported syntaxes can have recognition and help without guided editing; the raw file editor remains available. JSON guided editing supports scalar values in object paths, not arrays or arbitrary JSON.
