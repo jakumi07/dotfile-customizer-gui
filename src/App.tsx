@@ -6,6 +6,7 @@ import GuidedPanel from "./GuidedPanel";
 import { describeFile, type FileHelp, type FileInfo } from "./fileHelp";
 import { lookupSettingHelp, type SettingHelp } from "./settingHelp";
 import SettingsPanel from "./SettingsPanel";
+import ConfigImportDialog from "./ConfigImportDialog";
 import { emptyConfig, validateConfig, type AppConfig, type ConfigView } from "./appConfig";
 
 type OpenedFile = { path: string; target: string; content: string; syntax: "JSON" | "TOML" | null };
@@ -51,13 +52,13 @@ const HOVER_DELAY_MS = 300;
 
 export default function App() {
   const [appConfig, setAppConfig] = useState<AppConfig>(emptyConfig);
-  const [configDraft, setConfigDraft] = useState<AppConfig>(emptyConfig);
   const [configPath, setConfigPath] = useState<string | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
   const [configBusy, setConfigBusy] = useState(false);
   const [configReady, setConfigReady] = useState(false);
   const [configRevision, setConfigRevision] = useState(0);
-  const configDirty = JSON.stringify(appConfig) !== JSON.stringify(configDraft);
+  const [importTarget, setImportTarget] = useState<{ filename?: string } | null>(null);
+  const [scanNeedsRefresh, setScanNeedsRefresh] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("opening");
   const [filePath, setFilePath] = useState("");
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
@@ -123,8 +124,9 @@ export default function App() {
   const activeScan = useRef<string | null>(null);
   const scanCounter = useRef(0);
   const focusTab = useRef<Tab | null>(null);
+  const focusScanAfterImport = useRef(false);
   const dirtyRef = useRef(false);
-  dirtyRef.current = hasUnsavedChanges || configDirty;
+  dirtyRef.current = hasUnsavedChanges;
 
   const loadAppConfig = async (reload = false) => {
     setConfigBusy(true);
@@ -134,10 +136,10 @@ export default function App() {
       const result = await invoke<ConfigView>(reload ? "reload_app_config" : "load_app_config");
       validateConfig(result.config);
       setAppConfig(result.config);
-      setConfigDraft(result.config);
       setConfigPath(result.path);
       setConfigRevision((revision) => revision + 1);
       setConfigReady(true);
+      if (reload) setScanNeedsRefresh(true);
     } catch (error) {
       setConfigError(`Could not load DotTinker settings: ${String(error)}`);
     } finally {
@@ -146,32 +148,19 @@ export default function App() {
   };
   useEffect(() => { void loadAppConfig(); }, []);
 
-  const saveAppConfig = async () => {
-    setConfigBusy(true);
-    setConfigError(null);
-    try {
-      validateConfig(configDraft);
-      const result = await invoke<ConfigView>("save_app_config", { config: configDraft });
-      setAppConfig(result.config);
-      setConfigDraft(result.config);
-      setConfigPath(result.path);
-      setConfigRevision((revision) => revision + 1);
-      setConfigReady(true);
-      hideHelp();
-      hideFileHelp();
-    } catch (error) {
-      setConfigError(`Could not save DotTinker settings: ${String(error)}`);
-    } finally {
-      setConfigBusy(false);
-    }
-  };
-
   useEffect(() => {
     if (focusTab.current === activeTab) {
       document.getElementById(activeTab === "opening" ? "opening-title" : `tab-${activeTab}`)?.focus();
       focusTab.current = null;
     }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (!importTarget && focusScanAfterImport.current) {
+      document.getElementById("scan-start")?.focus();
+      focusScanAfterImport.current = false;
+    }
+  }, [importTarget]);
 
   useEffect(() => {
     let active = true;
@@ -241,7 +230,10 @@ export default function App() {
         }
       });
       const result = await invoke<ScanResult>("scan_config_files", { scanId, includeSystem });
-      if (activeScan.current === scanId) setScanResult(result);
+      if (activeScan.current === scanId) {
+        setScanResult(result);
+        setScanNeedsRefresh(false);
+      }
     } catch (err) {
       console.error("Scan Error:", err);
       if (activeScan.current === scanId) {
@@ -395,6 +387,10 @@ export default function App() {
               >
                 <strong>{file.name}</strong> <span style={styles.resultPath}>— {file.format}; {file.support}; {file.location} ({file.path})</span>
               </button>
+              {file.support !== "guided options" && <button type="button" disabled={!configReady || scanNeedsRefresh || scanRunning}
+                onClick={() => { hideFileHelp(); setImportTarget({ filename: file.name }); }}>
+                Add guided support for {file.name}
+              </button>}
             </li>
           ))}
         </ul>}
@@ -468,7 +464,7 @@ export default function App() {
             </button>
             <button type="button" onClick={() => selectTab("settings")}>
               <strong>App settings</strong>
-              <span>Customize file descriptions, tooltips and configuration types.</span>
+              <span>Export and import configuration definitions with your own AI agent.</span>
             </button>
           </nav>
           {loadedPath && <p className="opening-current">Open file: {loadedPath}{hasUnsavedChanges ? " (unsaved changes)" : ""}</p>}
@@ -481,14 +477,14 @@ export default function App() {
 
       <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden={activeTab !== "settings"}>
         {configError && <p role="alert">{configError}</p>}
-        {configError && configPath !== null && <button type="button" disabled={configBusy} onClick={() => {
-          if (!configDirty || window.confirm("Discard unsaved app settings and reload from disk?")) void loadAppConfig(true);
+        {configPath !== null && <button type="button" disabled={configBusy || scanRunning} onClick={() => {
+          void loadAppConfig(true);
         }}>Reload app settings from disk</button>}
         {configPath === null
           ? <div><p>{configBusy ? "Loading app settings..." : "App settings are unavailable."}</p>
             {!configBusy && <button type="button" onClick={() => void loadAppConfig(true)}>Retry loading app settings</button>}</div>
-          : <SettingsPanel path={configPath} config={configDraft} dirty={configDirty} busy={configBusy}
-              onChange={setConfigDraft} onSave={() => void saveAppConfig()} onDiscard={() => { setConfigDraft(appConfig); if (configReady) setConfigError(null); }} />}
+          : <SettingsPanel path={configPath} busy={configBusy || !configReady || scanRunning}
+              onExtend={() => setImportTarget({})} />}
       </div>
 
       {configError && activeTab !== "settings" && <p role="alert">{configError} Open App settings for details.</p>}
@@ -543,7 +539,7 @@ export default function App() {
               {scanCancelling ? "Cancelling..." : "Cancel scan"}
             </button>
           ) : (
-            <button onClick={handleScan} disabled={!configReady} style={{ ...styles.button, ...styles.buttonPrimary }}>
+            <button id="scan-start" onClick={handleScan} disabled={!configReady} style={{ ...styles.button, ...styles.buttonPrimary }}>
               Scan for files
             </button>
           )}
@@ -559,6 +555,7 @@ export default function App() {
           and some files may be missed.
         </p>
         {scanRunning && <p role="status">Scanning: {scanProgress.visited} entries checked, {scanProgress.found} candidates found.</p>}
+        {scanNeedsRefresh && <p role="status">Configuration changed. Scan again to refresh support labels and actions.</p>}
         {scanError && <p role="alert" style={styles.scanError}>{scanError}</p>}
         {fileHelp && (
           <div role="tooltip" style={{ ...styles.settingHelp, left: fileHelp.x, top: fileHelp.y }}>
@@ -741,6 +738,20 @@ export default function App() {
         </section>;
       })()}
       </div>
+      {importTarget && <ConfigImportDialog filename={importTarget.filename} onClose={() => setImportTarget(null)}
+        onApplied={(view) => {
+          setAppConfig(view.config);
+          setConfigPath(view.path);
+          setConfigRevision((revision) => revision + 1);
+          setConfigReady(true);
+          setConfigError(null);
+          setScanNeedsRefresh(true);
+          setSuccessMessage("Configuration additions applied. Scan again to refresh file support.");
+          hideHelp();
+          hideFileHelp();
+          focusScanAfterImport.current = activeTab === "scanner";
+          setImportTarget(null);
+        }} />}
     </main>
   );
 }
